@@ -1,1 +1,29 @@
-<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Laboratorio cartelle · Carlo.Mes</title><link rel="stylesheet" href="assets/live.css?v=24"><script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script><script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script></head><body data-page="cartelle"><div id="ambient"></div><header><a href="index.html" target="_blank" rel="noopener">Carlo.Mes <b>TOMBOLA LIVE</b></a><span>Laboratorio cartelle</span></header><main id="app"><p>Caricamento…</p></main><footer>CARLO.MES • LIVE ENTERTAINMENT <span id="status"></span></footer><script type="module" src="assets/live.js?v=25"></script></body></html>
+<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Laboratorio cartelle · Carlo.Mes</title><link rel="stylesheet" href="assets/live.css?v=24"><script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script><script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script><script>
+/* V2.50 — guide di taglio sui fogli di cartelle 1, 4, 7... */
+(function () {
+  const Original = window.jspdf.jsPDF;
+  function WithCutGuides(...args) {
+    const pdf = new Original(...args);
+    const save = pdf.save;
+    pdf.save = function (...saveArgs) {
+      const count = pdf.getNumberOfPages();
+      const previous = pdf.getCurrentPageInfo().pageNumber;
+      for (let page = 2; page <= count; page += 3) {
+        pdf.setPage(page);
+        const w = pdf.internal.pageSize.getWidth();
+        const h = pdf.internal.pageSize.getHeight();
+        pdf.setDrawColor(0);
+        pdf.setLineWidth(0.1);
+        pdf.line(w / 2, 0, w / 2, h);
+        pdf.line(0, h / 2, w, h / 2);
+      }
+      pdf.setPage(previous);
+      return save.apply(this, saveArgs);
+    };
+    return pdf;
+  }
+  Object.setPrototypeOf(WithCutGuides, Original);
+  WithCutGuides.prototype = Original.prototype;
+  window.jspdf.jsPDF = WithCutGuides;
+})();
+</script></head><body data-page="cartelle"><div id="ambient"></div><header><a href="index.html" target="_blank" rel="noopener">Carlo.Mes <b>TOMBOLA LIVE</b></a><span>Laboratorio cartelle</span></header><main id="app"><p>Caricamento…</p></main><footer>CARLO.MES • LIVE ENTERTAINMENT <span id="status"></span></footer><script type="module" src="assets/live.js?v=25"></script></body></html>
