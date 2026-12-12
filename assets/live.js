@@ -33,7 +33,7 @@ function cancelRemoteTab54(){if(remoteTab54){clearTimeout(remoteTab54.timer);rem
 document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelRemoteTab54()});
 window.addEventListener('blur',cancelRemoteTab54);
 document.addEventListener('keydown',e=>{if(!['PageUp','PageDown','Tab'].includes(e.key)||!['pc','ipad','schermo'].includes(page)||['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName)||document.querySelector('dialog[open]'))return;e.preventDefault();if(e.repeat||page==='schermo')return;let mode=screen(),id=state.game?.id;if(e.key!=='Tab'){if(remoteTab54||mode==='instructions'||mode==='prizes')return;run(()=>e.key==='PageUp'?draw():toggle('verification'));return}if(!id||!state.game?.prizes.batch_id){cancelRemoteTab54();return}if(mode==='instructions'||mode==='prizes'){cancelRemoteTab54();run(()=>mode==='instructions'?toggleInstructions46():toggle('prizes'));return}if(mode!=='board'){cancelRemoteTab54();return}if(remoteTab54){let pending=remoteTab54;cancelRemoteTab54();if(pending.id===id)run(()=>toggle('prizes'));return}let pending={id,timer:null};remoteTab54=pending;pending.timer=setTimeout(()=>{if(remoteTab54!==pending)return;remoteTab54=null;if(document.hidden||document.querySelector('dialog[open]')||state.game?.id!==id||screen()!=='board')return;run(toggleInstructions46)},1000)});
-function prizeShow(g){return '<div class="prizeshow prizes68">'+types.map((t,i)=>{let all=sequence(g),total=Number(g.prizes[t]||0),done=all.slice(0,g.prize_index).filter(p=>p.type===t).length;return '<article class="'+(current()?.type===t?'currentprize':'')+'" style="--accent:'+['#74e8c7','#70caff','#b5a7ff','#ffc879','#ff91b5'][i]+'"><h2>'+t+'</h2><strong>'+(total-done)+'</strong><p class="available68">Disponibili</p><small>'+done+' assegnati</small></article>'}).join('')+'</div>'}
+function prizeShow(g){return '<div class="prizeshow prizes68">'+types.map((t,i)=>{let all=sequence(g),total=Number(g.prizes[t]||0),done=all.slice(0,g.prize_index).filter(p=>p.type===t).length;return '<article class="'+(current()?.type===t?'currentprize':i<types.indexOf(current()?.type)||!current()?'past72':'future72')+'" style="--accent:'+['#74e8c7','#70caff','#b5a7ff','#ffc879','#ff91b5'][i]+'"><h2>'+t+'</h2><strong>'+(total-done)+'</strong><p class="available68">Disponibili</p><small>'+done+' assegnati</small></article>'}).join('')+'</div>'}
 function makeCard(){let nums=Array.from({length:90},(_,i)=>i+1),rows=[];for(let i=0;i<3;i++){let row=[];for(let j=0;j<5;j++)row.push(nums.splice(Math.floor(Math.random()*nums.length),1)[0]);rows.push(row.sort((a,b)=>a-b))}return rows}
 function seeded(seed){let x=seed>>>0;return ()=>{x=(x+0x6D2B79F5)|0;let t=Math.imul(x^x>>>15,1|x);t^=t+Math.imul(t^t>>>7,61|t);return ((t^t>>>14)>>>0)/4294967296}}
 function batchCards(seed,n){let rand=seeded(seed),out=[],seen=new Set();while(out.length<n){let nums=Array.from({length:90},(_,i)=>i+1),rows=[];for(let j=0;j<3;j++){let r=[];for(let k=0;k<5;k++)r.push(nums.splice(Math.floor(rand()*nums.length),1)[0]);rows.push(r.sort((a,b)=>a-b))}let fingerprint=rows.flat().sort((a,b)=>a-b).join('-');if(seen.has(fingerprint))continue;seen.add(fingerprint);let hex=seed.toString(16).padStart(8,'0'),idx=(out.length+1).toString(16).padStart(12,'0');out.push({id:hex+'-0000-4000-8000-'+idx,batch_id:hex+'-0000-4000-9000-000000000000',rows,fingerprint})}return out}
@@ -73,3 +73,45 @@ if(['pc','ipad'].includes(page)){window.addEventListener('offline',()=>setConnec
 
 async function toggleInstructions46(){let f=await loadGame();state=f;let g=f.game;if(!g||!g.prizes.batch_id)return;if(screen()==='instructions'){await change({screen:'board',screen_until:null,prizes:{...g.prizes,instructions46:false}});return}if(screen()!=='board')return;await normalizeBoard();g=state.game;await change({screen:'prizes',screen_until:new Date(Date.now()+600000).toISOString(),prizes:{...g.prizes,instructions46:true}})}
 function instructionsMarkup46(){let items=[['Segui il tabellone','I numeri verdi sono già usciti; quello azzurro con il bordo luminoso è l’ultimo estratto. Segna sulla tua cartella soltanto i numeri chiamati.'],['Controlla il premio in gioco','Ambo, terno, quaterna e cinquina richiedono rispettivamente 2, 3, 4 e 5 numeri sulla stessa riga. Per la tombola devono essere usciti tutti i 15 numeri.'],['Una vincita per riga','Una riga già premiata non può ottenere un altro ambo, terno, quaterna o cinquina. Le altre righe restano disponibili; la tombola è indipendente.'],['Richiedi la verifica','Quando ottieni la combinazione del premio in gioco, avvisa la regia e mostra la cartella. Attendi la verifica digitale e la conferma prima di ritirare il premio.'],['Proteggi il codice QR','Non scrivere sul QR, non coprirlo e non danneggiarlo: identifica la tua cartella. Conservala integra fino alla conclusione della partita.'],['Gioca correttamente','Ogni cartella è valida per una sola partita. Per partecipare nuovamente, occorre una nuova cartella. Il sistema verifica automaticamente la validità delle cartelle.']];return '<div class="guide48"><div class="guideTop48"><div class="eyebrow">CARLO.MES / TOMBOLA LIVE</div><h1>Come si gioca<span>.</span></h1><p>Le istruzioni per partecipare alla partita</p></div><div class="guideBody48"><div class="guideText48">'+items.map(([h,p],i)=>'<section><b class="step48">'+(i+1)+'</b><div><h2>'+h+'</h2><p>'+p+'</p></div></section>').join('')+'</div><aside class="guideArt48"><div class="legend46"><div><span class="ball">12</span><small>Non estratto</small></div><div><span class="ball hit">27</span><small>Estratto</small></div><div><span class="ball hit last">38</span><small>Ultimo</small></div></div><div class="guideCombos48">'+[['Ambo',2],['Terno',3],['Quaterna',4],['Cinquina',5],['Tombola',15]].map(([h,n])=>'<div><strong>'+h+'</strong><span>'+Array.from({length:n===15?15:5},(_,i)=>'<i class="'+(i<n?'on':'')+'"></i>').join('')+'</span></div>').join('')+'</div><div class="guideTicket48"><b>CARLO.MES · CARTELLA</b><div class="guideNums48">'+[4,21,36,52,81,8,27,42,63,89,12,38,47,68,90].map((n,i)=>'<span class="'+(i%3===0?'marked':'')+'">'+n+'</span>').join('')+'</div><div class="guideQR48"><svg viewBox="0 0 70 70" aria-hidden="true"><rect width="70" height="70" fill="white"/><g fill="#102535">'+[[5,5],[45,5],[5,45]].map(([x,y])=>'<rect x="'+x+'" y="'+y+'" width="20" height="20"/><rect x="'+(x+4)+'" y="'+(y+4)+'" width="12" height="12" fill="white"/><rect x="'+(x+7)+'" y="'+(y+7)+'" width="6" height="6"/>').join('')+Array.from({length:36},(_,i)=>i%3!==0?'<rect x="'+(30+i%6*5)+'" y="'+(30+Math.floor(i/6)*5)+'" width="4" height="4"/>':'').join('')+'</g></svg><strong>QR integro<br><small>Necessario per la verifica</small></strong></div></div></aside></div><div class="guideFoot48">Vale il premio indicato sul tabellone <span>•</span> Buon divertimento!</div></div>'}
+
+function waiting72(g){return !!g&&g.screen==='prizes'&&!g.screen_until&&!g.prizes.batch_id}
+function pcImport72(){
+ if(page!=='pc')return;
+ let b=el('importPC72'),d=el('dialogPC72');
+ if(!waiting72(state.game)){b?.remove();if(d){d.close();d.remove();queueMicrotask(()=>{render();enhance()})}return}
+ if(b||!el('settingsgame'))return;
+ b=document.createElement('button');b.id='importPC72';b.textContent='Importa lotto manualmente';el('settingsgame').after(b);
+ b.onclick=()=>{
+ if(el('dialogPC72'))return;
+ let gameId=state.game.id,d=document.createElement('dialog');d.id='dialogPC72';
+ d.innerHTML='<h2>Importa lotto manualmente</h2><p id="infoPC72">Inserisci il codice ID lungo stampato sulla cartella.</p><input id="seedPC72" type="text" inputmode="numeric" maxlength="10" autocomplete="off"><div id="qtyPC72" class="row"></div><div class="row"><button id="backPC72">Annulla</button><button id="nextPC72" class="primary">Continua</button></div>';
+ document.body.append(d);
+ let input=el('seedPC72'),info=el('infoPC72'),qty=el('qtyPC72'),next=el('nextPC72'),back=el('backPC72'),seed,count,selected=0;
+ function close(){d.close();d.remove();render();enhance()}
+ d.oncancel=e=>{e.preventDefault();close()};
+ function edit(){
+ input.hidden=false;input.readOnly=false;qty.replaceChildren();info.textContent='Inserisci il codice ID lungo stampato sulla cartella.';back.textContent='Annulla';back.onclick=close;next.textContent='Continua';next.disabled=false;
+ next.onclick=()=>{if(!/^\d{1,10}$/.test(input.value)||Number(input.value)>4294967295){info.textContent='ID lotto non valido';return}seed=Number(input.value);input.readOnly=true;info.textContent='Ricontrolla il codice ID '+seed;back.textContent='Modifica';back.onclick=edit;next.textContent='Conferma';next.onclick=quantities};
+ }
+ async function quantities(){
+ next.disabled=true;back.disabled=true;
+ try{
+ let result=await db.from('tombola_cards').select('id',{count:'exact',head:true}).eq('batch_id',batchCards(seed,1)[0].batch_id);check(result);count=result.count;
+ if(typeof count!=='number')throw Error('Impossibile verificare il lotto');
+ if(count&&![100,200,300,400,500].includes(count))throw Error('Quantità del lotto non compatibile');
+ input.hidden=true;qty.replaceChildren();selected=0;info.textContent='Seleziona il numero originale di cartelle.';
+ for(let n of [100,200,300,400,500]){let k=document.createElement('button');k.textContent=n+' cartelle';k.disabled=!!count&&count!==n;k.onclick=()=>{selected=n;for(let x of qty.children)x.classList.toggle('primary',x===k);next.disabled=false};qty.append(k)}
+ back.disabled=false;back.onclick=edit;next.textContent='Continua';next.onclick=confirm;
+ }catch(e){info.textContent=e.message;next.disabled=false;back.disabled=false}
+ }
+ function confirm(){
+ if(!selected)return;qty.replaceChildren();info.textContent=count?'Questo lotto è già stato utilizzato. Ritira tutte le cartelle distribuite in precedenza prima di riutilizzarlo.':'Questo lotto non è mai stato utilizzato.';next.textContent=count?'Riutilizza lotto':'Usalo per la prima volta';next.onclick=commit;
+ }
+ async function commit(){
+ next.disabled=true;back.disabled=true;
+ try{let fresh=await loadGame();if(fresh.game?.id!==gameId||!waiting72(fresh.game))throw Error('Partita non più in attesa del lotto');await importBatch('CMT1:'+seed+':'+selected,!!count);close();await refresh()}catch(e){if(d.isConnected){info.textContent=e.message;next.disabled=false;back.disabled=false}}
+ }
+ edit();d.showModal();
+ };
+}
+if(page==='pc'){new MutationObserver(pcImport72).observe(app,{childList:true,subtree:true});setInterval(pcImport72,300);pcImport72()}
