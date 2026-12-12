@@ -61,3 +61,6 @@ body[data-page=schermo] .final78{box-sizing:border-box;position:fixed;inset:0;pa
 
 /* V2.82 projector final screen only */
 body[data-page=schermo] .final78{justify-content:flex-start;padding:6vh 5vw 4vh;gap:2.4vh}body[data-page=schermo] .final78 .eyebrow{font-size:clamp(18px,3.5vh,46px)}body[data-page=schermo] .final78 h1{font-size:clamp(40px,11vh,150px);text-transform:uppercase!important}body[data-page=schermo] .final78 h2{font-size:clamp(24px,5.4vh,72px);text-transform:none!important}body[data-page=schermo] .final78 .finalstats{grid-template-columns:repeat(3,minmax(0,1fr));margin-top:3vh}body[data-page=schermo] .final78 .finalstats>div:nth-child(n){grid-column:auto!important}.final78 .finalstats>div:nth-child(6){--stat:#8fdb9b}
+
+/* V2.84 vertically center final projector content */
+body[data-page=schermo] .final78{justify-content:center;padding-block:4vh}
