@@ -64,3 +64,6 @@ body[data-page=schermo] .final78{justify-content:flex-start;padding:6vh 5vw 4vh;
 
 /* V2.84 vertically center final projector content */
 body[data-page=schermo] .final78{justify-content:center;padding-block:4vh}
+
+/* V2.95: immediate command acknowledgement without layout changes. */
+button.sending95{outline:2px solid #70ebd5;outline-offset:2px;filter:brightness(1.17);cursor:progress}
