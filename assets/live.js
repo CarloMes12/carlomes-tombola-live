@@ -9,7 +9,7 @@ const current=()=>state.game&&sequence(state.game)[state.game.prize_index];
 const screen=()=>{let g=state.game;if(!g)return 'idle';if(g.screen==='number'){const until=displayUntil98(g);return Number(g.prizes.draw_pending)>state.draws.length||!Number.isFinite(until)||Date.now()<until?'number':'board'}return g.screen_until&&Date.parse(g.screen_until)<Date.now()?'board':g.screen==='prizes'&&g.screen_until&&g.prizes.instructions46?'instructions':g.screen};
 
 // V2.98: una timeline comune di 1000 ms per regia, audio e proiettore.
-const ROLL_MS98=1000,ROLL_TICKS98=[0,50,100,155,215,280,355,440,535,640,760,880],ROLL_HOLD98=2000;
+const ROLL_MS98=2000,ROLL_TICKS98=[0,50,100,155,215,280,355,440,535,640,760,880].map(ms=>ms*2),ROLL_HOLD98=2000;
 let preview96=null,previewTimer96=0,revealTimer98=0,localDrawChannel98=null;
 const seenDraw98=new Set();function rememberDraw98(request){seenDraw98.add(request);if(seenDraw98.size>128)seenDraw98.delete(seenDraw98.values().next().value)}
 function fastRoll98(g){const start=Date.parse(g?.prizes?.roll_start);return g?.prizes?.roll_version===98&&Number.isFinite(start)&&g.prizes.roll_sequence?.length===ROLL_TICKS98.length+1&&Date.parse(g.prizes.roll_display_until)===start+ROLL_MS98+ROLL_HOLD98}
@@ -29,7 +29,28 @@ function showPreview96(p,local=false){
  if(local){clearTimeout(touchRelease95);touchHold95=false;touchRender95=false}
  paintState95();suspense();return true;
 }
+let readyResolve300, stage300, stageTimer300;
+function clearStage300(){stage300?.remove();stage300=null;clearTimeout(stageTimer300)}
+function stageMessage300(event,p){
+ if(!p||p.game!==state.game?.id)return;
+ if(event==='orb_ready300'){readyResolve300?.(p);return}
+ if(page!=='schermo'||event!=='orb_prepare300'||screen()!=='board'||p.position!==state.draws.length+1)return;
+ if(stage300?.dataset.request===p.request)return;
+ clearStage300();const stage=document.createElement('div');stage300=stage;stage.dataset.request=p.request;
+ stage.className='center drawstage';stage.style.cssText='position:fixed;inset:0;z-index:100;background:#101b28';
+ stage.innerHTML='<div class="eyebrow">ESTRAZIONE LIVE</div><div class="draworb"></div><h2></h2>';stage.querySelector('h2').textContent=current()?.label||'';document.body.append(stage);
+ stageTimer300=setTimeout(clearStage300,6000);
+ requestAnimationFrame(()=>requestAnimationFrame(()=>{if(stage300===stage&&!document.hidden)sendPreview96('orb_ready300',p)}));
+}
+async function waitStage300(id,position,request){
+ if(!presenceOnline.has('schermo')&&presenceChannel?.state!=='joined')return;
+ const connected=presenceOnline.has('schermo'),p={game:id,position,request};
+ await new Promise((ok,no)=>{const timeout=setTimeout(()=>{readyResolve300=null;connected?no(Error('Il proiettore non ha confermato il cerchio. Controlla la pagina Schermo live.')):ok()},connected?4500:350);
+ readyResolve300=reply=>{if(reply.request!==request)return;clearTimeout(timeout);readyResolve300=null;ok()};sendPreview96('orb_prepare300',p)});
+}
+
 function receiveDraw98(event,p){
+ if(event==='orb_prepare300'||event==='orb_ready300'){stageMessage300(event,p);return}
  if(event==='draw_preview98')showPreview96(p);
  else if(event==='draw_cancel98'&&p&&typeof p.request==='string')cancelPreview96(p);
 }
@@ -152,13 +173,14 @@ async function change(p){
 async function normalizeBoard(){let g=state.game;if(g&&g.screen!=='board'&&screen()==='board'){try{await change({screen:'board',screen_until:null,...(g.prizes.instructions46?{prizes:{...g.prizes,instructions46:false}}:{})})}catch(e){await refresh();if(state.game?.screen!=='board')throw e}}}
 async function draw(){
  if(!connectionOK||preview96||!state.game?.prizes.batch_id||screen()!=='board'||!current()||state.draws.length>=90)return;
- const clicked=Date.now(),id=state.game.id;
+ const id=state.game.id;
  if(page==='pc'){try{audio??=new AudioContext();audio.resume().then(suspense).catch(()=>{})}catch{}}
  let g=state.game,pool=checkedPool98(g,state.draws);
  if(!pool){await refresh(true);g=state.game;if(g?.id!==id||screen()!=='board'||!current())return;pool=checkedPool98(g,state.draws)}
  if(!pool||!pool.length)throw Error('Tabellone non ancora sincronizzato. Riprova.');
  const {visual,final}=chooseRoll98(pool),position=state.draws.length+1;
- const p={game:id,position,revision:Number(g.revision),request:crypto.randomUUID?.()||String(clicked)+'-'+Math.random(),start:clicked,visual};
+ const request=crypto.randomUUID?.()||String(Date.now())+'-'+Math.random();await waitStage300(id,position,request);if(state.game?.id!==id||screen()!=='board'||state.draws.length!==position-1)return;
+ const p={game:id,position,revision:Number(state.game.revision),request,start:Date.now(),visual};
  if(showPreview96(p,true))sendPreview96('draw_preview98',p);
  // La regia autorizzata sceglie in modo uniforme; una sola revisione può riservare la posizione.
  // Il vecchio RPC di settle registra il risultato non appena è prenotato. La UI lo nasconde per 1 secondo.
@@ -279,7 +301,7 @@ function animateOrb(){
   const now=Date.now(),ready=revealReady98();
   // Dopo 1s mostra solo il risultato riservato da Supabase. Se manca la conferma, il rullo si ferma comunque.
   const shown=ready?String(state.game.prizes.roll_sequence.at(-1)):Number.isFinite(roll.end)&&now>=roll.end?'…':String(roll.visual[rollIndex98(roll,now)]??'…');
-  if(node.textContent!==shown)node.textContent=shown;
+  if(node.textContent!==shown)node.textContent=shown;if(stage300)clearStage300();
   if(ready){node.classList.add('revealed');return}
   if(!Number.isFinite(roll.end)||now<roll.end)orbTimer=setTimeout(tick,10);
  }
@@ -420,7 +442,7 @@ function finalStats(g){let wins=state.claims.filter(c=>c.status==='accepted').le
 function confettiMarkup(){return '<div class="tombola-confetti" aria-hidden="true">'+Array.from({length:90},(_,i)=>'<i style="left:'+(i*37%100)+'%;--delay:'+(i%13*.12)+'s;--drift:'+((i%9-4)*24)+'px;background:'+['#54dcca','#ffd45c','#61aaff','#ff7b83','#ffffff'][i%5]+'"></i>').join('')+'</div>'}
 let presenceChannel=null,presenceOnline=new Set();
 function paintPresence(){let node=el('devicepresence');if(!node)return;for(let p of ['pc','ipad','schermo']){let dot=node.querySelector('[data-device="'+p+'"]');if(dot){let on=p===page||presenceOnline.has(p);dot.classList.toggle('online',on);dot.title=on?'Collegato':'Non collegato';dot.setAttribute('aria-label',p+': '+dot.title)}}}
-function startPresence(){if(presenceChannel||!['pc','ipad','schermo'].includes(page))return;try{if(typeof BroadcastChannel==='function'){localDrawChannel98=new BroadcastChannel('carlomes-tombola-draw98');localDrawChannel98.onmessage=({data})=>receiveDraw98(data?.event,data?.payload)}}catch{}presenceChannel=db.channel('tombola-device-presence',{config:{presence:{key:page}}});let sync=()=>{presenceOnline=new Set(Object.entries(presenceChannel.presenceState()).filter(([k,v])=>v.length).map(([k])=>k));paintPresence()};presenceChannel.on('presence',{event:'sync'},sync).on('broadcast',{event:'draw_preview98'},({payload})=>receiveDraw98('draw_preview98',payload)).on('broadcast',{event:'draw_cancel98'},({payload})=>receiveDraw98('draw_cancel98',payload)).subscribe(async status=>{if(status==='SUBSCRIBED')await presenceChannel.track({device:page});else if(['CLOSED','CHANNEL_ERROR','TIMED_OUT'].includes(status)){presenceOnline.clear();paintPresence()}});window.addEventListener('pagehide',()=>presenceChannel.untrack());window.addEventListener('pageshow',()=>{if(presenceChannel.state==='joined')presenceChannel.track({device:page})})}
+function startPresence(){if(presenceChannel||!['pc','ipad','schermo'].includes(page))return;try{if(typeof BroadcastChannel==='function'){localDrawChannel98=new BroadcastChannel('carlomes-tombola-draw98');localDrawChannel98.onmessage=({data})=>receiveDraw98(data?.event,data?.payload)}}catch{}presenceChannel=db.channel('tombola-device-presence',{config:{presence:{key:page}}});let sync=()=>{presenceOnline=new Set(Object.entries(presenceChannel.presenceState()).filter(([k,v])=>v.length).map(([k])=>k));paintPresence()};presenceChannel.on('presence',{event:'sync'},sync).on('broadcast',{event:'orb_prepare300'},({payload})=>receiveDraw98('orb_prepare300',payload)).on('broadcast',{event:'orb_ready300'},({payload})=>receiveDraw98('orb_ready300',payload)).on('broadcast',{event:'draw_preview98'},({payload})=>receiveDraw98('draw_preview98',payload)).on('broadcast',{event:'draw_cancel98'},({payload})=>receiveDraw98('draw_cancel98',payload)).subscribe(async status=>{if(status==='SUBSCRIBED')await presenceChannel.track({device:page});else if(['CLOSED','CHANNEL_ERROR','TIMED_OUT'].includes(status)){presenceOnline.clear();paintPresence()}});window.addEventListener('pagehide',()=>presenceChannel.untrack());window.addEventListener('pageshow',()=>{if(presenceChannel.state==='joined')presenceChannel.track({device:page})})}
 function extraControls(){if(!['pc','ipad'].includes(page)||!state.game||!el('new'))return;if(!el('devicepresence')){let p=document.createElement('div');p.id='devicepresence';p.innerHTML=['pc','ipad','schermo'].map((k,i)=>'<span data-device="'+k+'"><i></i>'+['PC','iPad','Proiettore'][i]+'</span>').join('');(app.querySelector('.finishTop78')||el('new').parentElement).after(p);paintPresence()}if(state.game.prizes.batch_id&&!el('lotinfo44')){let p=document.createElement('div');p.id='lotinfo44';let seed=batchSeed95(state.game.prizes.batch_id);p.textContent='Lotto ID '+seed+' · '+(state.game.prizes.batch_count?state.game.prizes.batch_count+' cartelle':'Conteggio in corso…');el('devicepresence').after(p);if(!state.game.prizes.batch_count){let batch=state.game.prizes.batch_id;db.from('tombola_cards').select('id',{count:'exact',head:true}).eq('batch_id',batch).then(r=>{if(!r.error&&p.isConnected)p.textContent='Lotto ID '+seed+' · '+r.count+' cartelle'})}}if(screen()==='finished')return;if(!el('winlog')){let b=document.createElement('button');b.id='winlog';b.textContent='Registro vincite';el('new').after(b);b.onclick=()=>run(async()=>{let f=await loadGame();if(!f.game)return;let d=document.createElement('dialog');d.className='winlogdialog';let claims=f.claims.filter(c=>c.status==='accepted').sort((a,b)=>a.prize_index-b.prize_index),seq=sequence(f.game);d.innerHTML='<div class="loghead"><div><div class="eyebrow">CARLO.MES · REGISTRO PARTITA</div><h2>Registro vincite</h2></div><button class="logclose">Chiudi ×</button></div><div class="logstats"><div><small>Premi assegnati</small><strong>'+claims.length+'</strong></div><div><small>Premi rimanenti</small><strong>'+Math.max(0,seq.length-claims.length)+'</strong></div><div><small>Numeri estratti</small><strong>'+f.draws.length+' / 90</strong></div></div><div class="winloglist">'+types.map(t=>{let group=claims.filter(c=>c.prize_type===t);return '<section><h3>'+esc(t)+' <small>'+group.length+' / '+Number(f.game.prizes[t]||0)+'</small></h3>'+(group.length?group.map(c=>'<div class="logentry"><strong>'+esc(seq[c.prize_index]?.label||c.prize_type)+'</strong><span>Cartella '+esc(String(parseInt(c.card_id.split('-').at(-1),16)).padStart(5,'0'))+'</span><span>'+(c.row_number?'Riga '+c.row_number:'Cartella intera')+'</span><time>'+esc(new Date(c.created_at).toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'}))+'</time></div>').join(''):'<p>Nessuna vincita assegnata</p>')+'</section>'}).join('')+'</div><p class="logtimer">Chiusura automatica tra <span>60</span> s</p>';document.body.append(d);d.querySelector('.logclose').onclick=()=>d.close();let end=Date.now()+60000,timer=setInterval(()=>{let left=Math.max(0,Math.ceil((end-Date.now())/1000));d.querySelector('.logtimer span').textContent=left;if(!left&&d.open)d.close()},250);d.onclose=()=>{clearInterval(timer);d.remove()};d.showModal()})}if(!el('welcomeedit')&&screen()!=='finished'){let b=document.createElement('button');b.id='welcomeedit';b.textContent='Titolo evento';el('new').after(b);b.onclick=()=>{let opened=state.game,d=document.createElement('dialog');d.innerHTML='<form><h2>Titolo evento</h2><p>Massimo 20 caratteri. Lascia vuoto per mostrare solo Carlo.Mes al centro.</p><input name="title" maxlength="20" placeholder="La grande tombola di Capodanno"><div class="row"><button value="cancel">Annulla</button><button class="primary" value="save">Salva</button></div></form>';d.querySelector('input').value=state.game.prizes.welcome_title||'';if(page==='ipad'){let input=d.querySelector('input');input.readOnly=true;input.inputMode='none';input.tabIndex=-1;d.classList.add('titlekeyboard');let keyboard=document.createElement('div');keyboard.className='virtualkeyboard';let caps=true;function keys(){keyboard.replaceChildren();for(let line of ['1234567890','QWERTYUIOP','ASDFGHJKL','ZXCVBNM','ÀÈÉÌÒÙ.,!?-']){let row=document.createElement('div');for(let char of line){let b=document.createElement('button');b.type='button';b.textContent=caps?char:char.toLowerCase();b.onclick=()=>{if(input.value.length<20)input.value+=b.textContent;count.textContent=input.value.length+' / 20'};row.append(b)}keyboard.append(row)}let row=document.createElement('div');for(let [label,action] of [['Maiusc',()=>{caps=!caps;keys()}],['Spazio',()=>{if(input.value.length<20)input.value+=' '}],['⌫',()=>{input.value=input.value.slice(0,-1)}],['Cancella',()=>{input.value=''}]]){let b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=()=>{action();count.textContent=input.value.length+' / 20'};row.append(b)}keyboard.append(row)}let count=document.createElement('small');count.textContent=input.value.length+' / 20';input.after(count,keyboard);keys()}document.body.append(d);wireSettings94(d,()=>saveGameSettings94(opened,{welcome_title:d.querySelector('input').value.trim().slice(0,20)}))}}}
 if(['pc','ipad'].includes(page)){new MutationObserver(extraControls).observe(app,{childList:true,subtree:true});extraControls()}
 
