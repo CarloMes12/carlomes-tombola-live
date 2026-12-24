@@ -35,18 +35,20 @@ let remoteTab54=null;
 function cancelRemoteTab54(){if(remoteTab54){clearTimeout(remoteTab54.timer);remoteTab54=null}}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelRemoteTab54()});
 window.addEventListener('blur',cancelRemoteTab54);
-let readerText='', readerSession='', readerTime=0;
+let readerText='', readerSession='';
 document.addEventListener('keydown',e=>{
   if(page!=='pc'||screen()!=='verification'||document.querySelector('dialog[open]')||e.ctrlKey||e.altKey||e.metaKey||e.target.closest?.('input,textarea,select,[contenteditable=true]')){readerText='';return}
-  const game=state.game, session=game.id+'|'+game.screen_until, now=performance.now();
-  if(session!==readerSession||now-readerTime>1200) readerText='';
-  readerSession=session; readerTime=now;
-  if(e.key==='Shift')return;
+  const game=state.game, session=game.id+'|'+game.screen_until;
+  if(session!==readerSession) readerText='';
+  readerSession=session;
+  if(['Shift','CapsLock'].includes(e.key))return;
+  if(e.key==='Backspace'){readerText=readerText.slice(0,-1);e.preventDefault();return}
   if(e.key==='Enter'&&readerText){
     const code=readerText; readerText='';
     e.preventDefault(); e.stopImmediatePropagation();
     if(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(code))
       run(()=>lookup(code.toLowerCase(),true,{id:game.id,until:game.screen_until}));
+    else showError94('Codice cartella incompleto o non riconosciuto. Ridigita il codice completo, trattini inclusi, e premi Invio.');
     return;
   }
   if(e.key.length===1){readerText=(readerText+e.key).slice(-128);e.preventDefault()}else readerText='';
