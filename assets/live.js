@@ -37,8 +37,9 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelRemot
 window.addEventListener('blur',cancelRemoteTab54);
 let readerText='', readerSession='';
 document.addEventListener('keydown',e=>{
-  if(page!=='pc'||screen()!=='verification'||document.querySelector('dialog[open]')||e.ctrlKey||e.altKey||e.metaKey||e.target.closest?.('input,textarea,select,[contenteditable=true]')){readerText='';return}
-  const game=state.game, session=game.id+'|'+game.screen_until;
+  const waitingLot=waiting72(state.game);
+  if(page!=='pc'||(!waitingLot&&screen()!=='verification')||document.querySelector('dialog[open]')||e.ctrlKey||e.altKey||e.metaKey||e.target.closest?.('input,textarea,select,[contenteditable=true]')){readerText='';return}
+  const game=state.game, session=game.id+'|'+game.screen+'|'+game.screen_until;
   if(session!==readerSession) readerText='';
   readerSession=session;
   if(['Shift','CapsLock'].includes(e.key))return;
@@ -46,6 +47,15 @@ document.addEventListener('keydown',e=>{
   if(e.key==='Enter'&&readerText){
     const code=readerText; readerText='';
     e.preventDefault(); e.stopImmediatePropagation();
+    if(waitingLot){
+      const cover=/^CMT1:(\d{1,10}):(\d{3,5})$/i.exec(code);
+      if(!cover||Number(cover[1])>4294967295||Number(cover[2])<100||Number(cover[2])>10000){
+        showError94('Scansiona il QR della copertina del lotto.');return;
+      }
+      pcImport72();
+      el('importPC72')?.onclick(null,cover);
+      return;
+    }
     if(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(code))
       run(()=>lookup(code.toLowerCase(),true,{id:game.id,until:game.screen_until}));
     else showError94('Codice cartella incompleto o non riconosciuto. Ridigita il codice completo, trattini inclusi, e premi Invio.');
@@ -175,7 +185,8 @@ function pcImport72(){
  if(!waiting72(state.game)){b?.remove();if(d){d.close();d.remove();queueMicrotask(()=>{render();enhance()})}return}
  if(b||!el('settingsgame'))return;
  b=document.createElement('button');b.id='importPC72';b.textContent='Importa lotto manualmente';el('settingsgame').after(b);
- b.onclick=()=>{
+ const hint=document.createElement('p');hint.textContent='Scansiona con il lettore il QR della copertina per importare il lotto.';b.before(hint);
+ b.onclick=async(event,cover)=>{
  if(el('dialogPC72'))return;
  let gameId=state.game.id,d=document.createElement('dialog');d.id='dialogPC72';
  d.innerHTML='<h2>Importa lotto manualmente</h2><p id="infoPC72">Inserisci il codice ID lungo stampato sulla cartella.</p><input id="seedPC72" type="text" inputmode="numeric" maxlength="10" autocomplete="off"><div id="qtyPC72" class="row"></div><div class="row"><button id="backPC72">Annulla</button><button id="nextPC72" class="primary">Continua</button></div>';
@@ -205,7 +216,17 @@ function pcImport72(){
  next.disabled=true;back.disabled=true;
  try{let fresh=await loadGame();if(fresh.game?.id!==gameId||!waiting72(fresh.game))throw Error('Partita non più in attesa del lotto');await importBatch('CMT1:'+seed+':'+selected,!!count);close();await refresh()}catch(e){if(d.isConnected){info.textContent=e.message;next.disabled=false;back.disabled=false}}
  }
- edit();d.showModal();
+ if(!cover){edit();d.showModal();return}
+ seed=Number(cover[1]);selected=Number(cover[2]);input.hidden=true;
+ d.querySelector('h2').textContent='Lotto '+seed+' · '+selected+' cartelle';
+ info.textContent='Controllo della copertina…';back.onclick=close;next.disabled=true;d.showModal();
+ try{
+   const result=await db.from('tombola_cards').select('id',{count:'exact',head:true}).eq('batch_id',batchCards(seed,1)[0].batch_id);
+   check(result);count=result.count;
+   if(!d.isConnected)return;
+   if(count!==0&&count!==selected)throw Error('Quantità del lotto registrato diversa dalla copertina.');
+   next.disabled=false;confirm();
+ }catch(e){info.textContent=e.message;}
  };
 }
 if(page==='pc'){new MutationObserver(pcImport72).observe(app,{childList:true,subtree:true});setInterval(pcImport72,300);pcImport72()}
