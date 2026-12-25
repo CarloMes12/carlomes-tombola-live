@@ -76,3 +76,13 @@ body[data-page=schermo] .drawstage {
  position:fixed; inset:0; z-index:12; margin:0; width:auto; height:auto;
  background:radial-gradient(ellipse at center,#153a48,#101d30 85%);
 }
+
+@keyframes panelFadeIn { from {opacity:0} to {opacity:1} }
+body[data-page=schermo] :is(.guide48,.eventstage.prizes,.eventstage.verification) {
+ animation: panelFadeIn .32s cubic-bezier(.22,.61,.36,1) both;
+}
+body[data-page=schermo] .eventstage.prizes .prizeshow article,
+body[data-page=schermo] :is(.eventstage.prizes,.eventstage.verification) h1 {animation:none}
+@media (prefers-reduced-motion:reduce) {
+ body[data-page=schermo] :is(.guide48,.eventstage.prizes,.eventstage.verification) {animation:none}
+}
