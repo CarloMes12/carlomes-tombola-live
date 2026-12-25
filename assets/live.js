@@ -59,6 +59,18 @@ let visualKey='';function render(){if(!['pc','ipad','schermo'].includes(page))re
 if(s==='number'){
  if(!app.querySelector('.board'))app.innerHTML=boardMarkup();
  app.insertAdjacentHTML('beforeend','<div class="center drawstage"><div class="eyebrow">ESTRAZIONE LIVE</div><div class="draworb" id="draworb">'+(g.prizes.roll_sequence?.at(-1)??last??'—')+'</div><h2>'+esc(pr?.label||'')+'</h2></div>');
+ const stage=el('draworb').closest('.drawstage');
+ const drawnNumber=g.prizes.roll_sequence?.at(-1);
+ setTimeout(()=>{
+   if(!stage.isConnected||!Number.isInteger(drawnNumber))return;
+   const hits=new Set(displayedDraws.map(draw=>draw.number));
+   hits.add(drawnNumber);
+   app.querySelectorAll('.board .ball').forEach((ball,i)=>{
+     ball.classList.toggle('hit',hits.has(i+1));
+     ball.classList.toggle('last',i+1===drawnNumber);
+   });
+   app.querySelector('.boardhead h2:last-child').textContent=hits.size+' / 90';
+ },750);
  return;
 }
 if(s==='board'&&app.querySelector('.board')&&el('draworb')){
