@@ -24,7 +24,7 @@ let lastCue='', projectedUntil=0, projectedKey='';
 let soundedDraw='';
 function ringDraw(key){
  if(page!=='pc'||!audio||audio.state!=='running'||key===soundedDraw)return;
- soundedDraw=key;tone(880,0,.45,'sine');
+ soundedDraw=key;tone(880,.1,.45,'sine');
 }
 const cueChannel=typeof BroadcastChannel==='function'?new BroadcastChannel('tombola-visible-number'):null;
 function handleVisibleCue(cue){
