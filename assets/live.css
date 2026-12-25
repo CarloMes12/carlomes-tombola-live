@@ -79,7 +79,7 @@ body[data-page=schermo] .drawstage {
 
 @keyframes panelFadeIn { from {opacity:0} to {opacity:1} }
 body[data-page=schermo] :is(.guide48,.eventstage.prizes,.eventstage.verification) {
- animation: panelFadeIn .32s cubic-bezier(.22,.61,.36,1) both;
+ animation: panelFadeIn .5s cubic-bezier(.22,.61,.36,1) both;
 }
 body[data-page=schermo] .eventstage.prizes .prizeshow article,
 body[data-page=schermo] :is(.eventstage.prizes,.eventstage.verification) h1 {animation:none}

@@ -59,7 +59,7 @@ function fadeOutgoingPanel(next){
  }
  if(exitFade)return true;
  if(matchMedia('(prefers-reduced-motion: reduce)').matches||!panel.animate)return false;
- const fade=panel.animate([{opacity:getComputedStyle(panel).opacity},{opacity:0}],{duration:180,easing:'ease-in-out',fill:'forwards'});
+ const fade=panel.animate([{opacity:getComputedStyle(panel).opacity},{opacity:0}],{duration:500,easing:'ease-in-out',fill:'forwards'});
  exitFade=fade;
  fade.onfinish=()=>{
    if(exitFade!==fade)return;
