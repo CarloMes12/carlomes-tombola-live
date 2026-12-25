@@ -37,32 +37,27 @@ if(cueChannel)cueChannel.onmessage=e=>handleVisibleCue(e.data);
 else window.addEventListener('storage',e=>{if(e.key==='tombola-visible-number'&&e.newValue)handleVisibleCue(JSON.parse(e.newValue))});
 if(page==='schermo')document.addEventListener('animationstart',event=>{
  if(event.animationName!=='drawFade'||!event.target.querySelector('#draworb'))return;
- const cue={key:visibleDrawKey,game:state.game?.id,time:Math.round(Date.now()-(4000-numberVisibleUntil+performance.now()))};
+ const cue={key:visibleDrawKey,game:state.game?.id,time:Date.now()};
  if(cueChannel)cueChannel.postMessage(cue);else localStorage.setItem('tombola-visible-number',JSON.stringify(cue));
 });
-let visibleDrawKey='', numberVisibleUntil=0, numberDisplayTimer;
+let visibleDrawKey='', fadingDraw=false;
 function projectorMode(mode,game){
- if(page!=='schermo')return mode;
- if(mode==='board'&&game&&visibleDrawKey===game.id+'|'+game.prizes.draw_pending&&performance.now()<numberVisibleUntil)return 'number';
- if(mode!=='number')return mode;
+ if(page!=='schermo'||!game)return mode;
  const key=game.id+'|'+game.prizes.draw_pending;
- if(key!==visibleDrawKey){
-   visibleDrawKey=key;
-   const remaining=game.screen_until?Math.min(4000,Math.max(0,Date.parse(game.screen_until)-Date.now()-1000)):4000;
-   numberVisibleUntil=performance.now()+remaining;
-
-   clearTimeout(numberDisplayTimer);
-   numberDisplayTimer=setTimeout(()=>{numberVisibleUntil=0;visualKey='';render()},remaining);
- }
- return performance.now()<numberVisibleUntil?'number':'board';
+ if(mode==='number'&&key!==visibleDrawKey){visibleDrawKey=key;fadingDraw=true}
+ if(key===visibleDrawKey&&(mode==='number'||mode==='board'))return fadingDraw?'number':'board';
+ return mode;
 }
 let visualKey='';function render(){if(!['pc','ipad','schermo'].includes(page))return;let key=JSON.stringify([state.game?.id,screen(),state.game?.prize_index,state.game?.prizes,state.game?.reusable,state.draws.map(d=>d.number),screen()==='board'?null:state.game?.screen_until]);if(key===visualKey)return;if(page==='schermo'&&screen()!=='instructions'&&app.querySelector('.guide48')&&!app.querySelector('.guide48').classList.contains('leaving48')){app.querySelector('.guide48').classList.add('leaving48');setTimeout(()=>{visualKey='';render();enhance()},360);return}if(page==='schermo'&&app.querySelector('.guide48.leaving48')&&screen()!=='instructions'&&app.querySelector('.guide48.leaving48').getAnimations().some(a=>a.playState==='running'))return;visualKey=key;app.dataset.rendered='yes';let g=state.game,last=state.draws.at(-1)?.number,pr=current(),s=projectorMode(screen(),g);let displayedDraws=state.draws;if(page==='schermo'&&s==='board'&&g?.screen==='number'&&g.prizes.draw_pending===state.draws.length+1){last=g.prizes.roll_sequence?.at(-1);if(Number.isInteger(last))displayedDraws=[...state.draws,{number:last}]}if(page==='schermo'&&s==='number'&&el('draworb')){animateOrb();return}if(page==='schermo'&&s==='board'&&el('draworb')&&g?.prizes.roll_sequence){el('draworb').textContent=String(g.prizes.roll_sequence.at(-1));}if(s==='number'&&g.prizes.draw_pending>state.draws.length)last=null;if(page==='schermo'){if(s==='instructions'){app.innerHTML=instructionsMarkup46();return}if(s==='verification'){app.innerHTML='<div class="center eventstage verification"><div class="questions scattered">'+Array.from({length:10},(_,i)=>'<span style="left:'+(5+i%5*19)+'%;top:'+(i<5?8:76)+'%;--qsize:'+(100+i%4*25)+'px;--qx:'+(i%2?70:-70)+'px;--qy:'+(i%3?45:-45)+'px;--qd:'+(3+i*.55)+'s;animation-delay:'+(-i*.37)+'s">?</span>').join('')+'</div><div class="verificationbox"><h1>Verifica vincita</h1><h2>'+esc(pr?.label||'')+'</h2></div></div>';return}if(s==='finished'){app.innerHTML='<div class="center eventstage finished final78"><div class="eyebrow">CARLO.MES · TOMBOLA LIVE</div><h1>FINE PARTITA</h1><h2>'+'Grazie per aver giocato con noi!'+'</h2>'+finalStats(g)+'</div>';return}if(g?.screen==='prizes'&&!g.screen_until){app.innerHTML='<div class="center"><h1>'+esc(g.prizes.welcome_title||'Tombola Live')+'</h1><p>Preparazione della partita</p></div>';return}const boardMarkup=()=>'<div class="row boardhead"><h2>In gioco: '+esc(pr?.label||'Fine partita')+'</h2><div class="boardidentity '+(g.prizes.welcome_title?.trim()?'has-event':'')+'">'+(g.prizes.welcome_title?.trim()?'<span class="boardevent">'+esc(g.prizes.welcome_title.trim().slice(0,20))+'</span>':'')+'<strong class="boardbrand">Carlo.Mes</strong></div><h2>'+displayedDraws.length+' / 90</h2></div><div class="board">'+Array.from({length:90},(_,i)=>'<div class="ball '+(displayedDraws.some(d=>d.number===i+1)?'hit ':'')+(last===i+1?'last':'')+'">'+(i+1)+'</div>').join('')+'</div>';
 if(s==='number'){
  if(!app.querySelector('.board'))app.innerHTML=boardMarkup();
  app.insertAdjacentHTML('beforeend','<div class="center drawstage"><div class="eyebrow">ESTRAZIONE LIVE</div><div class="draworb" id="draworb">'+(g.prizes.roll_sequence?.at(-1)??last??'—')+'</div><h2>'+esc(pr?.label||'')+'</h2></div>');
  const stage=el('draworb').closest('.drawstage');
- const elapsed=Math.max(0,4000-(numberVisibleUntil-performance.now()));
- stage.style.animationDelay=(-elapsed)+'ms';
+ const drawKey=visibleDrawKey;
+ stage.addEventListener('animationend',event=>{
+   if(event.target!==stage||event.animationName!=='drawFade'||drawKey!==visibleDrawKey)return;
+   fadingDraw=false;visualKey='';render();
+ });
  const drawnNumber=g.prizes.roll_sequence?.at(-1);
  setTimeout(()=>{
    if(!stage.isConnected||!Number.isInteger(drawnNumber))return;
@@ -73,7 +68,7 @@ if(s==='number'){
      ball.classList.toggle('last',i+1===drawnNumber);
    });
    app.querySelector('.boardhead h2:last-child').textContent=hits.size+' / 90';
- },Math.max(0,750-elapsed));
+ },750);
  return;
 }
 if(s==='board'&&app.querySelector('.board')&&el('draworb')){
