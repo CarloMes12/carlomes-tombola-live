@@ -17,7 +17,7 @@ async function refresh(){if(!['pc','ipad','schermo'].includes(page))return;let p
 async function change(p){if(!connectionOK)throw Error('Connessione assente');let g=state.game;if(!g)return;let r=check(await db.from('tombola_games').update({...p,revision:g.revision+1}).eq('id',g.id).eq('revision',g.revision).select());if(!r.length)throw Error('Stato aggiornato da un altro dispositivo. Riprova.');await refresh()}
 async function normalizeBoard(){let g=state.game;if(g&&g.screen!=='board'&&screen()==='board'){try{await change({screen:'board',screen_until:null,...(g.prizes.instructions46?{prizes:{...g.prizes,instructions46:false}}:{})})}catch(e){await refresh();if(state.game?.screen!=='board')throw e}}}
 async function draw(){if(!connectionOK)return;if(!state.game?.prizes.batch_id||screen()!=='board'||!current()||state.draws.length>=90)return;if(page==='pc'){try{audio??=new AudioContext();audio.resume().catch(()=>{})}catch{}}await normalizeBoard();check(await db.rpc('tombola_roll',{p_game:state.game.id,p_action:'prepare'}));await refresh()}
-let settling=false;async function settleDraw(){if(!connectionOK)return;if(settling||!['pc','ipad'].includes(page))return;let g=state.game;if(!g||g.screen!=='number'||!g.prizes.roll_sequence)return;if(g.screen_until&&Date.now()>=Date.parse(g.screen_until)&&state.draws.length>=g.prizes.draw_pending){settling=true;try{render();await normalizeBoard();render()}catch(e){msg(e.message)}finally{settling=false}return}let action=!g.screen_until?'start':g.screen_until&&Date.now()>=Date.parse(g.screen_until)-2000&&state.draws.length<g.prizes.draw_pending?'settle':null;if(!action)return;settling=true;try{if(action==='start'){const start=Date.now();check(await db.from('tombola_games').update({screen_until:new Date(start+1500).toISOString(),prizes:{...g.prizes,roll_start:new Date(start).toISOString()},revision:g.revision+1}).eq('id',g.id).eq('revision',g.revision))}else check(await db.rpc('tombola_roll',{p_game:g.id,p_action:action}));await refresh()}catch(e){msg(e.message)}finally{settling=false}}
+let settling=false;async function settleDraw(){if(!connectionOK)return;if(settling||!['pc','ipad'].includes(page))return;let g=state.game;if(!g||g.screen!=='number'||!g.prizes.roll_sequence)return;if(g.screen_until&&Date.now()>=Date.parse(g.screen_until)&&state.draws.length>=g.prizes.draw_pending){settling=true;try{render();await normalizeBoard();render()}catch(e){msg(e.message)}finally{settling=false}return}let action=!g.screen_until?'start':g.screen_until&&Date.now()>=Date.parse(g.screen_until)-2000&&state.draws.length<g.prizes.draw_pending?'settle':null;if(!action)return;settling=true;try{if(action==='start'){const start=Date.now();check(await db.from('tombola_games').update({screen_until:new Date(start+2000).toISOString(),prizes:{...g.prizes,roll_start:new Date(start).toISOString()},revision:g.revision+1}).eq('id',g.id).eq('revision',g.revision))}else check(await db.rpc('tombola_roll',{p_game:g.id,p_action:action}));await refresh()}catch(e){msg(e.message)}finally{settling=false}}
 if(['pc','ipad','schermo'].includes(page)){setInterval(settleDraw,100);document.addEventListener('visibilitychange',()=>{refresh().then(settleDraw).catch(()=>{})});}
 async function toggle(s){if(!state.game?.prizes.batch_id)return;let old=screen();if(state.game.screen==='prizes'&&!state.game.screen_until)return;if(old===s){await change(s==='verification'?{prizes:{...state.game.prizes,rejection_reason:'Verifica annullata.',cancelled_count:Number(state.game.prizes.cancelled_count||0)+1},screen:'rejected',screen_until:new Date(Date.now()+4500).toISOString()}:{screen:'board',screen_until:null});return}if(old!=='board'||(s==='verification'&&state.draws.length<2))return;await normalizeBoard();if(s==='verification'&&state.draws.length<2)return;await change({screen:s,screen_until:new Date(Date.now()+120000).toISOString()});sound()}
 let lastCue='', projectedUntil=0, projectedKey='';
@@ -28,8 +28,8 @@ function ringDraw(key){
 }
 const cueChannel=typeof BroadcastChannel==='function'?new BroadcastChannel('tombola-visible-number'):null;
 function handleVisibleCue(cue){
- if(page!=='pc'||!cue||cue.game!==state.game?.id||cue.key===lastCue||Date.now()-cue.time>1500)return;
- lastCue=cue.key;projectedKey=cue.key;projectedUntil=cue.time+1500;
+ if(page!=='pc'||!cue||cue.game!==state.game?.id||cue.key===lastCue||Date.now()-cue.time>2000)return;
+ lastCue=cue.key;projectedKey=cue.key;projectedUntil=cue.time+2000;
  ringDraw(cue.key);
  setTimeout(()=>{visualKey='';render()},Math.max(0,projectedUntil-Date.now())+1);
 }
@@ -37,7 +37,7 @@ if(cueChannel)cueChannel.onmessage=e=>handleVisibleCue(e.data);
 else window.addEventListener('storage',e=>{if(e.key==='tombola-visible-number'&&e.newValue)handleVisibleCue(JSON.parse(e.newValue))});
 if(page==='schermo')document.addEventListener('animationstart',event=>{
  if(event.animationName!=='drawFade'||!event.target.querySelector('#draworb'))return;
- const cue={key:visibleDrawKey,game:state.game?.id,time:Math.round(Date.now()-(1500-numberVisibleUntil+performance.now()))};
+ const cue={key:visibleDrawKey,game:state.game?.id,time:Math.round(Date.now()-(2000-numberVisibleUntil+performance.now()))};
  if(cueChannel)cueChannel.postMessage(cue);else localStorage.setItem('tombola-visible-number',JSON.stringify(cue));
 });
 let visibleDrawKey='', numberVisibleUntil=0, numberDisplayTimer;
@@ -48,10 +48,10 @@ function projectorMode(mode,game){
  const key=game.id+'|'+game.prizes.draw_pending;
  if(key!==visibleDrawKey){
    visibleDrawKey=key;
-   numberVisibleUntil=performance.now()+1500;
+   numberVisibleUntil=performance.now()+2000;
 
    clearTimeout(numberDisplayTimer);
-   numberDisplayTimer=setTimeout(()=>{numberVisibleUntil=0;visualKey='';render()},1500);
+   numberDisplayTimer=setTimeout(()=>{numberVisibleUntil=0;visualKey='';render()},2000);
  }
  return performance.now()<numberVisibleUntil?'number':'board';
 }
@@ -104,7 +104,7 @@ document.addEventListener('keydown',e=>{
   }
   if(e.key.length===1){readerText=(readerText+e.key).slice(-128);e.preventDefault()}else readerText='';
 },true);
-document.addEventListener('keydown',e=>{if(!['PageUp','PageDown','Tab','Enter'].includes(e.key)||!['pc','ipad'].includes(page)||['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName)||document.querySelector('dialog[open]'))return;e.preventDefault();if(e.repeat)return;if(!state.game?.prizes.batch_id){cancelRemoteTab54();return}let mode=screen(),id=state.game?.id;if(e.key==='Enter')return;if(e.key!=='Tab'){if(remoteTab54||mode==='instructions'||mode==='prizes')return;run(()=>e.key==='PageUp'?draw():toggle('verification'));return}if(mode==='instructions'||mode==='prizes'){cancelRemoteTab54();run(()=>mode==='instructions'?toggleInstructions46():toggle('prizes'));return}if(mode!=='board'){cancelRemoteTab54();return}if(remoteTab54){if(remoteTab54.id===id&&performance.now()-remoteTab54.started<=1000){cancelRemoteTab54();run(()=>toggle('prizes'))}return}let pending={id,timer:null,started:performance.now()};remoteTab54=pending;pending.timer=setTimeout(()=>{if(remoteTab54!==pending)return;remoteTab54=null;if(document.hidden||document.querySelector('dialog[open]')||state.game?.id!==id||screen()!=='board')return;run(toggleInstructions46)},1000)});
+document.addEventListener('keydown',e=>{if(!['PageUp','PageDown','Tab','Enter'].includes(e.key)||!['pc','ipad'].includes(page)||['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName)||document.querySelector('dialog[open]'))return;e.preventDefault();if(e.repeat)return;if(!state.game?.prizes.batch_id){cancelRemoteTab54();return}let mode=screen(),id=state.game?.id;if(e.key==='Enter')return;if(e.key!=='Tab'){if(remoteTab54||mode==='instructions'||mode==='prizes')return;run(()=>e.key==='PageUp'?draw():toggle('verification'));return}if(mode==='instructions'||mode==='prizes'){cancelRemoteTab54();run(()=>mode==='instructions'?toggleInstructions46():toggle('prizes'));return}if(mode!=='board'){cancelRemoteTab54();return}if(remoteTab54){if(remoteTab54.id===id&&performance.now()-remoteTab54.started<=750){cancelRemoteTab54();run(()=>toggle('prizes'))}return}let pending={id,timer:null,started:performance.now()};remoteTab54=pending;pending.timer=setTimeout(()=>{if(remoteTab54!==pending)return;remoteTab54=null;if(document.hidden||document.querySelector('dialog[open]')||state.game?.id!==id||screen()!=='board')return;run(toggleInstructions46)},750)});
 function prizeShow(g){return '<div class="prizeshow prizes68">'+types.map((t,i)=>{let all=sequence(g),total=Number(g.prizes[t]||0),done=all.slice(0,g.prize_index).filter(p=>p.type===t).length;return '<article class="'+(current()?.type===t?'currentprize':i<types.indexOf(current()?.type)||!current()?'past72':'future72')+'" style="--accent:'+['#74e8c7','#70caff','#b5a7ff','#ffc879','#ff91b5'][i]+'"><h2>'+t+'</h2><strong>'+(total-done)+'</strong><p class="available68">Disponibili</p><small>'+done+' assegnati</small></article>'}).join('')+'</div>'}
 function makeCard(){let nums=Array.from({length:90},(_,i)=>i+1),rows=[];for(let i=0;i<3;i++){let row=[];for(let j=0;j<5;j++)row.push(nums.splice(Math.floor(Math.random()*nums.length),1)[0]);rows.push(row.sort((a,b)=>a-b))}return rows}
 function seeded(seed){let x=seed>>>0;return ()=>{x=(x+0x6D2B79F5)|0;let t=Math.imul(x^x>>>15,1|x);t^=t+Math.imul(t^t>>>7,61|t);return ((t^t>>>14)>>>0)/4294967296}}

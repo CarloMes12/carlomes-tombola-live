@@ -67,7 +67,7 @@ body[data-page=schermo] .final78{justify-content:center;padding-block:4vh}
 
 @keyframes drawFade {
   0%, 100% { opacity: 0 }
-  33.3333%, 66.6667% { opacity: 1 }
+  25%, 75% { opacity: 1 }
 }
-body[data-page=schermo] .drawstage { animation: drawFade 1.5s ease-in-out both }
+body[data-page=schermo] .drawstage { animation: drawFade 2s ease-in-out both }
 body[data-page=schermo] .drawstage .draworb { animation: none }
