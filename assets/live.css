@@ -86,3 +86,8 @@ body[data-page=schermo] :is(.eventstage.prizes,.eventstage.verification) h1 {ani
 @media (prefers-reduced-motion:reduce) {
  body[data-page=schermo] :is(.guide48,.eventstage.prizes,.eventstage.verification) {animation:none}
 }
+
+.recentDraws,.recentDraws > div{display:flex;align-items:center;gap:.65em}
+.recentDraws{justify-content:center;flex:none;min-height:1.75em;font-size:clamp(14px,2.4vh,30px);font-variant-numeric:tabular-nums}
+.recentDraws b{min-width:2em;text-align:center;background:#173847;border-radius:.45em;color:#a8e8d7}
+.recentDraws b:last-child{background:#96daff;color:#10273a}
