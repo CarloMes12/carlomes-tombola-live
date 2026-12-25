@@ -21,15 +21,25 @@ let settling=false;async function settleDraw(){if(!connectionOK)return;if(settli
 if(['pc','ipad','schermo'].includes(page)){setInterval(settleDraw,100);document.addEventListener('visibilitychange',()=>{refresh().then(settleDraw).catch(()=>{})});}
 async function toggle(s){if(!state.game?.prizes.batch_id)return;let old=screen();if(state.game.screen==='prizes'&&!state.game.screen_until)return;if(old===s){await change(s==='verification'?{prizes:{...state.game.prizes,rejection_reason:'Verifica annullata.',cancelled_count:Number(state.game.prizes.cancelled_count||0)+1},screen:'rejected',screen_until:new Date(Date.now()+4500).toISOString()}:{screen:'board',screen_until:null});return}if(old!=='board'||(s==='verification'&&state.draws.length<2))return;await normalizeBoard();if(s==='verification'&&state.draws.length<2)return;await change({screen:s,screen_until:new Date(Date.now()+120000).toISOString()});sound()}
 let lastCue='', projectedUntil=0, projectedKey='';
+let soundedDraw='';
+function ringDraw(key){
+ if(page!=='pc'||!audio||audio.state!=='running'||key===soundedDraw)return;
+ soundedDraw=key;tone(880,0,.45,'sine');
+}
 const cueChannel=typeof BroadcastChannel==='function'?new BroadcastChannel('tombola-visible-number'):null;
 function handleVisibleCue(cue){
  if(page!=='pc'||!cue||cue.game!==state.game?.id||cue.key===lastCue||Date.now()-cue.time>1500)return;
  lastCue=cue.key;projectedKey=cue.key;projectedUntil=cue.time+1500;
- tone(880,0,.45,'sine');
+ ringDraw(cue.key);
  setTimeout(()=>{visualKey='';render()},Math.max(0,projectedUntil-Date.now())+1);
 }
 if(cueChannel)cueChannel.onmessage=e=>handleVisibleCue(e.data);
 else window.addEventListener('storage',e=>{if(e.key==='tombola-visible-number'&&e.newValue)handleVisibleCue(JSON.parse(e.newValue))});
+if(page==='schermo')document.addEventListener('animationstart',event=>{
+ if(event.animationName!=='drawFade'||!event.target.querySelector('#draworb'))return;
+ const cue={key:visibleDrawKey,game:state.game?.id,time:Math.round(Date.now()-(1500-numberVisibleUntil+performance.now()))};
+ if(cueChannel)cueChannel.postMessage(cue);else localStorage.setItem('tombola-visible-number',JSON.stringify(cue));
+});
 let visibleDrawKey='', numberVisibleUntil=0, numberDisplayTimer;
 function projectorMode(mode,game){
  if(page!=='schermo')return mode;
@@ -39,11 +49,7 @@ function projectorMode(mode,game){
  if(key!==visibleDrawKey){
    visibleDrawKey=key;
    numberVisibleUntil=performance.now()+1500;
-   requestAnimationFrame(()=>requestAnimationFrame(()=>{
-     if(visibleDrawKey!==key||!el('draworb'))return;
-     const cue={key,game:game.id,time:Math.round(Date.now()-(1500-(numberVisibleUntil-performance.now())))};
-     if(cueChannel)cueChannel.postMessage(cue);else localStorage.setItem('tombola-visible-number',JSON.stringify(cue));
-   }));
+
    clearTimeout(numberDisplayTimer);
    numberDisplayTimer=setTimeout(()=>{numberVisibleUntil=0;visualKey='';render()},1500);
  }
@@ -113,7 +119,11 @@ function animateOrb(){
 function enhance(){animateOrb();if(page==='ipad'&&el('scan')&&!el('scan').dataset.auto){el('scan').dataset.auto='1';if(!scanner&&!el('result')?.hasChildNodes())setTimeout(()=>el('scan')?.click(),0)}if(page==='ipad'&&state.game?.screen==='prizes'&&!state.game.screen_until&&!document.querySelector('.lotdialog')&&el('new')&&!el('importlot')){let b=document.createElement('button');b.id='importlot';b.textContent='＋ Importa lotto cartelle';b.onclick=()=>{let d=document.createElement('dialog');d.innerHTML='<h2>Importa lotto</h2><p id="lotinfo">Scansiona il QR della copertina per riconoscere automaticamente il lotto.</p><div id="lotreader"></div><div class="row"><button id="lotnew" class="primary">Scansiona lotto</button></div>';document.body.append(d);d.className='lotdialog';d.showModal();let cam=null,reading=false;const button=el('lotnew'),info=el('lotinfo');async function stop(){if(cam){let c=cam;cam=null;try{await c.stop();c.clear()}catch{}}}function retry(message){reading=false;info.textContent=message;button.disabled=false;button.textContent='Scansiona lotto';button.onclick=start}async function start(){if(reading)return;reading=true;button.disabled=true;info.textContent='Inquadra il QR della copertina del lotto.';try{if(!window.Html5Qrcode)await new Promise((ok,no)=>{let script=document.createElement('script');script.src='https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js';script.onload=ok;script.onerror=no;document.head.append(script)});cam=new Html5Qrcode('lotreader');let accepted=false;await cam.start({facingMode:'environment'},{fps:10,qrbox:{width:220,height:220}},async token=>{if(accepted||!cam||!/^CMT1:\d+:\d+$/.test(token))return;accepted=true;await stop();info.textContent='Controllo del lotto in corso…';try{let [,seedText,nText]=token.split(':'),seed=Number(seedText),n=Number(nText);if(!Number.isInteger(seed)||seed<0||seed>4294967295||!Number.isInteger(n)||n<100||n>10000)throw Error('Lotto non valido');let batch=batchCards(seed,1)[0].batch_id;let result=await db.from('tombola_cards').select('id',{count:'exact',head:true}).eq('batch_id',batch);check(result);if(typeof result.count!=='number')throw Error('Impossibile verificare il lotto');if(result.count!==0&&result.count!==n)throw Error('Lotto registrato solo parzialmente o non corrispondente. Controlla il lotto.');let used=result.count===n;info.textContent=used?'Questo lotto è già stato utilizzato. Ritira tutte le cartelle distribuite in precedenza prima di riutilizzarlo.':'Questo lotto non è mai stato utilizzato.';button.textContent=used?'Riutilizza lotto':'Usalo per la prima volta';button.disabled=false;button.onclick=async()=>{button.disabled=true;info.textContent='Importazione in corso…';await run(async()=>{await importBatch(token,used);d.close();d.remove();await refresh()});if(d.isConnected)retry('Importazione non completata. Scansiona nuovamente il lotto.')}}catch(err){retry(err.message||String(err))}})}catch(err){await stop();retry(err.message||String(err))}}button.onclick=start;d.oncancel=ev=>ev.preventDefault()};b.click()}}
 new MutationObserver(enhance).observe(app,{childList:true,subtree:true});enhance();
 
-let suspenseTimer=null, soundState='';function suspense(){if(page!=='pc')return;let mode=screen();let prior=soundState;if(!audio||audio.state!=='running')return;let phase=mode==='number'?('draw:'+state.game.id+':'+state.game.prizes.draw_pending):mode;if(phase===soundState)return;soundState=phase;clearInterval(suspenseTimer);if(!audio)return;if(phase==='waiting')return;if(mode==='instructions'){[440,554,659,880].forEach((n,i)=>tone(n,i*.13,.48,'sine'));return}if(prior==='instructions'&&mode==='board'){[880,659,554,440].forEach((n,i)=>tone(n,i*.12,.38,'sine'));return}if(mode==='number')return;if(mode==='prizes'){[392,494,587,784].forEach((n,i)=>tone(n,i*.16,.42));return}if(prior==='prizes'&&mode==='board'){[784,659,523,392].forEach((n,i)=>tone(n,i*.17,.48));return}if(mode==='finished'){[523,659,784,1047].forEach((n,i)=>tone(n,i*.13,.45,'triangle'));return}if(mode==='confirmed'){[523,659,784,1047].forEach((n,i)=>tone(n,i*.11,.35));return}if(mode==='rejected'){[330,262,196,147].forEach((n,i)=>tone(n,i*.3,.65,'triangle'));return}if(mode==='verification'){verificationCue();return}return}
+let suspenseTimer=null, soundState='';function suspense(){if(page!=='pc')return;let mode=screen();let prior=soundState;if(!audio||audio.state!=='running')return;let phase=mode==='number'?('draw:'+state.game.id+':'+state.game.prizes.draw_pending):mode;if(phase===soundState)return;soundState=phase;clearInterval(suspenseTimer);if(!audio)return;if(phase==='waiting')return;if(mode==='instructions'){[440,554,659,880].forEach((n,i)=>tone(n,i*.13,.48,'sine'));return}if(prior==='instructions'&&mode==='board'){[880,659,554,440].forEach((n,i)=>tone(n,i*.12,.38,'sine'));return}if(mode==='number'){
+ const key=state.game.id+'|'+state.game.prizes.draw_pending;
+ setTimeout(()=>{if(state.game?.id+'|'+state.game?.prizes.draw_pending===key)ringDraw(key)},350);
+ return;
+}if(mode==='prizes'){[392,494,587,784].forEach((n,i)=>tone(n,i*.16,.42));return}if(prior==='prizes'&&mode==='board'){[784,659,523,392].forEach((n,i)=>tone(n,i*.17,.48));return}if(mode==='finished'){[523,659,784,1047].forEach((n,i)=>tone(n,i*.13,.45,'triangle'));return}if(mode==='confirmed'){[523,659,784,1047].forEach((n,i)=>tone(n,i*.11,.35));return}if(mode==='rejected'){[330,262,196,147].forEach((n,i)=>tone(n,i*.3,.65,'triangle'));return}if(mode==='verification'){verificationCue();return}return}
 function verificationCue(){try{let start=audio.currentTime,notes=[[196,0,.8],[233,.38,.8],[294,.78,.85],[370,1.18,.85],[440,1.62,1.3]];for(let [freq,delay,duration] of notes){let o=audio.createOscillator(),v=audio.createGain(),t=start+delay;o.type='triangle';o.frequency.setValueAtTime(freq,t);v.gain.setValueAtTime(.001,t);v.gain.exponentialRampToValueAtTime(.15,t+.055);v.gain.exponentialRampToValueAtTime(.001,t+duration);o.connect(v);v.connect(audio.destination);o.start(t);o.stop(t+duration)} }catch{}}
 function tone(n,delay,duration,type='sine'){try{let o=audio.createOscillator(),v=audio.createGain(),t=audio.currentTime+delay;o.type=type;o.frequency.value=n;v.gain.setValueAtTime(.74,t);v.gain.exponentialRampToValueAtTime(.001,t+duration);o.connect(v);v.connect(audio.destination);o.start(t);o.stop(t+duration)}catch{}}if(page==='pc'){setInterval(suspense,150);document.addEventListener('pointerdown',()=>{audio??=new AudioContext();audio.resume().then(()=>{document.querySelector('.audioenable')?.remove();soundState='';suspense()})},{once:true});let b=document.createElement('button');b.className='audioenable';b.textContent='Attiva audio';b.onclick=()=>{audio??=new AudioContext();audio.resume().then(()=>{b.remove();soundState='';suspense()})};document.body.append(b);new MutationObserver(suspense).observe(app,{childList:true});}
 
