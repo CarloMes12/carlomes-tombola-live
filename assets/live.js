@@ -31,6 +31,14 @@ function receiveDrawCue(cue){
    refresh().then(settleDraw).catch(e=>msg(e.message));
 }
 const screen=()=>{let g=state.game;
+ if(page==='pc'&&g){
+   if(g.screen==='board')return 'board';
+   if(g.screen==='number'){
+     const recorded=state.draws.length>=g.prizes.draw_pending;
+     const start=Date.parse(g.prizes?.roll_start);
+     return recorded&&(!presenceOnline.has('schermo')||Date.now()>=start+controlReleaseMs)?'board':'number';
+   }
+ }
  if(g&&['pc','ipad'].includes(page)&&['number','board'].includes(g.screen)&&displayedDraw===g.id+'|'+g.prizes.draw_pending){
    if(displayDeadline>Date.now())return 'number';
    if(state.draws.length>=g.prizes.draw_pending)return 'board';
@@ -131,7 +139,7 @@ function ringDraw(key){
 }
 const cueChannel=typeof BroadcastChannel==='function'?new BroadcastChannel('tombola-visible-number'):null;
 function handleVisibleCue(cue){
- if(page!=='pc'||!cue||cue.game!==state.game?.id||cue.key===lastCue||Date.now()-cue.time>3500)return;
+ if(page!=='pc'||!cue||cue.game!==state.game?.id||cue.key===lastCue||Date.now()-cue.time>1000)return;
  lastCue=cue.key;
  ringDraw(cue.key);
 
@@ -143,11 +151,11 @@ if(page==='schermo')document.addEventListener('animationstart',event=>{
  if(event.animationName!=='drawFade'||!event.target.querySelector('#draworb'))return;
  const stage=event.target;
  const key=visibleDrawKey;
- publishDrawVisibility(false);
- setTimeout(()=>{if(stage.isConnected&&key===visibleDrawKey)publishDrawVisibility(true)},3000);
+ publishDrawVisibility(false,Number(stage.dataset.startedAt));
+ setTimeout(()=>{if(stage.isConnected&&key===visibleDrawKey)publishDrawVisibility(true)},Math.max(0,Number(stage.dataset.startedAt)+3000-Date.now()));
 });
-function publishDrawVisibility(done){
- const cue={key:visibleDrawKey,game:state.game?.id,time:Date.now(),done};
+function publishDrawVisibility(done,time=Date.now()){
+ const cue={key:visibleDrawKey,game:state.game?.id,time,done};
  if(presenceChannel?.state==='joined')presenceChannel.send({type:'broadcast',event:'draw-visibility',payload:cue}).catch(()=>{});
  if(cueChannel)cueChannel.postMessage(cue);else localStorage.setItem('tombola-visible-number',JSON.stringify(cue));
 }
@@ -157,7 +165,15 @@ function projectorMode(mode,game){
  const key=game.id+'|'+game.prizes.draw_pending;
  if(mode!=='number'&&mode!=='board'){visibleDrawKey=key;fadingDraw=false;return mode}
  if(mode==='board'&&!el('draworb'))fadingDraw=false;
- if(mode==='number'&&key!==visibleDrawKey){visibleDrawKey=key;fadingDraw=true}
+ if(mode==='number'){
+   const start=Date.parse(game.prizes.roll_start);
+   if(!game.screen_until||!Number.isFinite(start))return 'board';
+   if(Date.now()>=start+3500){
+     visibleDrawKey=key;fadingDraw=false;
+     return 'board';
+   }
+   if(key!==visibleDrawKey){visibleDrawKey=key;fadingDraw=true}
+ }
  if(key===visibleDrawKey&&(mode==='number'||mode==='board'))return fadingDraw?'number':'board';
  return mode;
 }
@@ -194,7 +210,11 @@ if(s==='number'){
  document.body.insertAdjacentHTML('beforeend','<div class="center drawstage"><div class="eyebrow">ESTRAZIONE LIVE</div><div class="draworb" id="draworb">'+(g.prizes.roll_sequence?.at(-1)??last??'—')+'</div><h2>'+esc(pr?.label||'')+'</h2></div>');
  const stage=el('draworb').closest('.drawstage');
  const drawKey=visibleDrawKey;
+ const startedAt=Date.parse(g.prizes.roll_start);
+ const elapsed=Math.max(0,Date.now()-startedAt);
  stage.dataset.key=drawKey;
+ stage.dataset.startedAt=String(startedAt);
+ stage.style.animationDelay=`-${Math.min(elapsed,3500)}ms`;
  stage.addEventListener('animationend',event=>{
    if(event.target!==stage||event.animationName!=='drawFade')return;
    stage.remove();
@@ -212,7 +232,7 @@ if(s==='number'){
    });
    app.querySelector('.boardhead h2:last-child').textContent=hits.size+' / 90';
    el('recentNumbers').innerHTML=recentNumbers(hits);
- },750);
+ },Math.max(0,750-elapsed));
  return;
 }
 app.innerHTML=!g?'<div class="center"><h1>Tombola Live</h1><p>In attesa della partita</p></div>':(s==='board'||(['confirmed','rejected'].includes(s)&&lastProjectedVerdict===g.id+'|'+(g.prizes.last_verdict?.revision??g.revision)))?boardMarkup(): '<div class="center eventstage '+s+'"><div class="eyebrow">TOMBOLA LIVE</div>'+(s==='rejected'?'<div class="resultmark bad">×</div>':s==='confirmed'?'<div class="resultmark good">✓</div>':s==='verification'?'<div class="questions scattered">'+Array.from({length:10},(_,i)=>'<span style="left:'+(i<5?5+i*19:5+(i-5)*19)+'%;top:'+(i<5?8:76)+'%;--qsize:'+(65+i%4*22)+'px;--qx:'+(i%2?45:-45)+'px;--qy:'+(i%3?30:-30)+'px;--qd:'+(3+i*.55)+'s;animation-delay:'+(-i*.37)+'s">?</span>').join('')+'</div>':'')+'<h1>'+({verification:'Verifica vincita',prizes:'I premi della serata',confirmed:'Vincita confermata!',rejected:'Vincita non valida',finished:'Fine partita'}[s]||'Tombola')+'</h1><h2>'+esc(s==='confirmed'?'Vinto il '+(sequence(g)[g.prize_index-1]?.label||'premio'):(pr?.label||''))+'</h2>'+(s==='confirmed'&&g.prizes.acceptance_reason?'<p>'+esc(g.prizes.acceptance_reason)+'</p>':'')+(s==='rejected'&&g.prizes.rejection_reason?'<p style="font-size:clamp(22px,3vw,48px);max-width:85vw;text-align:center;color:#ffd58b;line-height:1.25">'+esc(g.prizes.rejection_reason)+'</p>':'')+(s==='prizes'?prizeShow(g):'')+(s==='confirmed'&&sequence(g)[g.prize_index-1]?.type==='tombola'?confettiMarkup():'')+'</div>';return}
