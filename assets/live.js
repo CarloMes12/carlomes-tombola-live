@@ -52,7 +52,12 @@ else if(page==='qr'){app.className='center';app.innerHTML='<h1>Collega iPad</h1>
 else if(page==='cartelle'){cards()}else boot().catch(e=>{app.textContent=e.message;if(page!=='schermo')msg('Errore di collegamento')});
 async function boot(){if(!await requireOperator()){app.innerHTML='<div class="panel"><div class="eyebrow">ACCESSO RISERVATO</div><h1>Accedi alla regia</h1><form id="login" class="row"><input type="email" name="email" placeholder="Email" required><input type="password" name="password" placeholder="Password" required><button class="primary">Accedi</button></form></div>';el('login').onsubmit=e=>{e.preventDefault();run(async()=>{let f=new FormData(e.target);await login(f.get('email'),f.get('password'));location.reload()})};return}if(page==='cartelle'){cards();return}await refresh();startPresence();if(page==='pc')newGame();watchGame(event=>{
  const game=event?.new;
- if(page==='schermo'&&event?.table==='tombola_games')showProjectorVerdict(game);
+ if(page==='schermo'&&event?.table==='tombola_games'){
+   showProjectorVerdict(game);
+   if(!projectorNeedsSnapshot&&!document.hidden&&game?.screen==='number'&&game.id===state.game?.id&&game.revision>=state.game.revision){
+     state={...state,game};render();
+   }
+ }
  if((page==='pc'||page==='ipad')&&event?.table==='tombola_games'&&game?.screen==='number'&&game.id===state.game?.id&&game.revision>=state.game.revision){
    const number=game.prizes?.roll_sequence?.at(-1);
    const display=app.querySelector('.panel .big');
@@ -129,7 +134,9 @@ function alignProjector(snapshot){
  if(page!=='schermo'||!projectorNeedsSnapshot)return;
  projectorNeedsSnapshot=false;
  const g=snapshot.game;
- visibleDrawKey=g?g.id+'|'+g.prizes.draw_pending:'';
+ projectedGame=g?.id;
+ projectedPosition=Math.max(snapshot.draws.length,g?.screen==='number'?Number(g.prizes.draw_pending)||0:0);
+ visibleDrawKey=g?g.id+'|'+projectedPosition:'';
  fadingDraw=false;
  visualKey='';
 }
@@ -183,23 +190,28 @@ function publishDrawVisibility(done,time=Date.now()){
  if(cueChannel)cueChannel.postMessage(cue);else localStorage.setItem('tombola-visible-number',JSON.stringify(cue));
 }
 let visibleDrawKey='', fadingDraw=false;
+let projectedGame=null,projectedPosition=0,projectedNumber=null,projectedStart=0;
 function projectorMode(mode,game){
  if(page!=='schermo'||!game)return mode;
- const key=game.id+'|'+game.prizes.draw_pending;
- if((document.hidden||projectorNeedsSnapshot)&&mode==='number')return 'board';
- if(mode!=='number'&&mode!=='board'){visibleDrawKey=key;fadingDraw=false;return mode}
- if(mode==='board'&&!el('draworb'))fadingDraw=false;
- if(mode==='number'){
-   const start=Date.parse(game.prizes.roll_start);
-   if(!game.screen_until||!Number.isFinite(start))return 'board';
-   if(Date.now()>=start+3500){
-     visibleDrawKey=key;fadingDraw=false;
-     return 'board';
-   }
-   if(key!==visibleDrawKey){visibleDrawKey=key;fadingDraw=true}
+ if(document.hidden||projectorNeedsSnapshot)return mode==='number'?'board':mode;
+ const recorded=state.draws.length;
+ if(game.id!==projectedGame){projectedGame=game.id;projectedPosition=recorded;fadingDraw=false}
+ const pending=game.screen==='number'?Number(game.prizes.draw_pending)||0:0;
+ const position=Math.max(recorded,pending);
+ if(mode!=='number'&&mode!=='board'){
+   projectedPosition=Math.max(projectedPosition,position);
+   fadingDraw=false;
+   return mode;
  }
- if(key===visibleDrawKey&&(mode==='number'||mode==='board'))return fadingDraw?'number':'board';
- return mode;
+ const number=pending>recorded?game.prizes.roll_sequence?.at(-1):state.draws.at(-1)?.number;
+ if(position>projectedPosition&&Number.isInteger(number)){
+   projectedPosition=position;
+   visibleDrawKey=game.id+'|'+position;
+   projectedNumber=number;
+   projectedStart=Date.now();
+   fadingDraw=true;
+ }
+ return fadingDraw?'number':'board';
 }
 let exitFade=null;
 function fadeOutgoingPanel(next){
@@ -231,10 +243,10 @@ function recentNumbers(numbers){
 let visualKey='';function render(){if(!['pc','ipad','schermo'].includes(page))return;let key=JSON.stringify([state.game?.id,screen(),state.game?.prize_index,state.game?.prizes,state.game?.reusable,state.draws.map(d=>d.number),screen()==='board'?null:state.game?.screen_until]);if(page==='schermo'&&(key!==visualKey||exitFade)&&fadeOutgoingPanel(screen()))return;if(key===visualKey)return;visualKey=key;app.dataset.rendered='yes';let g=state.game,last=state.draws.at(-1)?.number,pr=current(),s=projectorMode(screen(),g);let displayedDraws=state.draws;if(page==='schermo'&&s==='board'&&g?.screen==='number'&&g.prizes.draw_pending===state.draws.length+1){last=g.prizes.roll_sequence?.at(-1);if(Number.isInteger(last))displayedDraws=[...state.draws,{number:last}]}if(page==='schermo'&&s==='number'&&el('draworb')){if(el('draworb').closest('.drawstage').dataset.key===visibleDrawKey)return;el('draworb').removeAttribute('id')}if(s==='number'&&g.prizes.draw_pending>state.draws.length)last=page==='schermo'?null:g.prizes.roll_sequence?.at(-1)??last;if(page==='schermo'){if(s==='instructions'){app.innerHTML=instructionsMarkup46();return}if(s==='verification'){app.innerHTML='<div class="center eventstage verification"><div class="questions scattered">'+Array.from({length:10},(_,i)=>'<span style="left:'+(5+i%5*19)+'%;top:'+(i<5?8:76)+'%;--qsize:'+(100+i%4*25)+'px;--qx:'+(i%2?70:-70)+'px;--qy:'+(i%3?45:-45)+'px;--qd:'+(3+i*.55)+'s;animation-delay:'+(-i*.37)+'s">?</span>').join('')+'</div><div class="verificationbox"><h1>Verifica vincita</h1><h2>'+esc(pr?.label||'')+'</h2>'+verificationDraws(state.draws)+'</div></div>';return}if(s==='finished'){app.innerHTML='<div class="center eventstage finished final78"><div class="eyebrow">CARLO.MES · TOMBOLA LIVE</div><h1>FINE PARTITA</h1><h2>'+'Grazie per aver giocato con noi!'+'</h2>'+finalStats(g)+'</div>';return}if(g?.screen==='prizes'&&!g.screen_until){app.innerHTML='<div class="center"><h1>'+esc(g.prizes.welcome_title||'Tombola Live')+'</h1><p>Preparazione della partita</p></div>';return}const boardMarkup=()=>'<div class="row boardhead"><h2>In gioco: '+esc(pr?.label||'Fine partita')+'</h2><div class="boardidentity '+(g.prizes.welcome_title?.trim()?'has-event':'')+'">'+(g.prizes.welcome_title?.trim()?'<span class="boardevent">'+esc(g.prizes.welcome_title.trim().slice(0,20))+'</span>':'')+'<strong class="boardbrand">Carlo.Mes</strong></div><h2>'+displayedDraws.length+' / 90</h2></div><div class="board">'+Array.from({length:90},(_,i)=>'<div class="ball '+(displayedDraws.some(d=>d.number===i+1)?'hit ':'')+(last===i+1?'last':'')+'">'+(i+1)+'</div>').join('')+'</div><div class="recentDraws"><span>Ultimi 5 estratti</span><div id="recentNumbers">'+recentNumbers(displayedDraws.map(d=>d.number))+'</div></div>';
 if(s==='number'){
  if(!app.querySelector('.board'))app.innerHTML=boardMarkup();
- document.body.insertAdjacentHTML('beforeend','<div class="center drawstage"><div class="eyebrow">ESTRAZIONE LIVE</div><div class="draworb" id="draworb">'+(g.prizes.roll_sequence?.at(-1)??last??'—')+'</div><h2>'+esc(pr?.label||'')+'</h2></div>');
+ document.body.insertAdjacentHTML('beforeend','<div class="center drawstage"><div class="eyebrow">ESTRAZIONE LIVE</div><div class="draworb" id="draworb">'+projectedNumber+'</div><h2>'+esc(pr?.label||'')+'</h2></div>');
  const stage=el('draworb').closest('.drawstage');
  const drawKey=visibleDrawKey;
- const startedAt=Date.parse(g.prizes.roll_start);
+ const startedAt=projectedStart;
  const elapsed=Math.max(0,Date.now()-startedAt);
  stage.dataset.key=drawKey;
  stage.dataset.startedAt=String(startedAt);
@@ -245,7 +257,7 @@ if(s==='number'){
    if(drawKey!==visibleDrawKey)return;
    fadingDraw=false;visualKey='';render();
  });
- const drawnNumber=g.prizes.roll_sequence?.at(-1);
+ const drawnNumber=projectedNumber;
  setTimeout(()=>{
    if(!stage.isConnected||drawKey!==visibleDrawKey||!app.querySelector('.board')||!Number.isInteger(drawnNumber))return;
    const hits=new Set(displayedDraws.map(draw=>draw.number));
@@ -343,7 +355,7 @@ function allocatePrintLot(){let key='carlomes.print.lots.v1',used=JSON.parse(loc
 function cards(){app.innerHTML='<div class="eyebrow">PRINT STUDIO / OFFLINE</div><h1>Le tue cartelle.</h1><p>Un lotto indipendente, pronto da stampare e importare quando vuoi.</p><div class="studio"><div class="panel"><h2>Configura il PDF</h2><p class="premium-note">A4 orizzontale · 4 cartelle per foglio · formato A6</p><label>Numero cartelle <input id="qty" type="number" min="100" max="10000" value="100"></label><p id="pages"></p><button class="primary" id="generate">Crea PDF offline</button><p id="progress"></p></div><div class="paperpreview printinfo"><div><h2>Pronte per la stampa</h2><p>4 cartelle A6 per foglio A4 orizzontale.</p><p>Copertina con QR del lotto · celle bianche · numeri grandi.</p></div></div></div>';let update=()=>el('pages').textContent=(Math.ceil(Number(el('qty').value)/4)+1)+' pagine incluse copertina';el('qty').oninput=update;update();el('generate').onclick=()=>run(async()=>{let n=Number(el('qty').value);if(!Number.isInteger(n)||n<100||n>10000)throw Error('Quantità da 100 a 10000');let shortLot=allocatePrintLot();let seed=crypto.getRandomValues(new Uint32Array(1))[0],list=batchCards(seed,n),token='CMT1:'+seed+':'+n,pdf=new window.jspdf.jsPDF({orientation:'landscape',unit:'mm',format:'a4'});function drawQR(value,x,y,size){let q=qr(value),m=q.getModuleCount(),z=size/(m+8);pdf.setFillColor(0);for(let a=0;a<m;a++)for(let b=0;b<m;b++)if(q.isDark(a,b))pdf.rect(x+(b+4)*z,y+(a+4)*z,z,z,'F')}pdf.setFillColor(232,247,245);pdf.roundedRect(8,8,281,194,8,8,'F');pdf.setFillColor(20,108,115);pdf.roundedRect(12,12,273,31,5,5,'F');pdf.setFont('helvetica','bold');pdf.setTextColor(255);pdf.setFontSize(27);pdf.text('Carlo.Mes Tombola Live',148.5,26,{align:'center'});pdf.setFontSize(12);pdf.text('LOTTO '+shortLot+' · '+n+' CARTELLE — SCANSIONA PRIMA DELLA PARTITA',148.5,38,{align:'center'});pdf.setFillColor(255);pdf.setDrawColor(53,150,145);pdf.roundedRect(85,44,126,126,5,5,'FD');drawQR(token,88,47,120);pdf.setTextColor(20,108,115);pdf.setFontSize(12);pdf.text(token,148.5,180,{align:'center'});pdf.setFontSize(10);pdf.text('Conserva questa copertina per importare il lotto dalla regia iPad.',148.5,191,{align:'center'});for(let i=0;i<n;i++){if(i%4===0)pdf.addPage();let x=(i%2)*148.5+3.5,y=Math.floor(i%4/2)*105+3.5,c=list[i];pdf.setFillColor(232,247,245);pdf.setDrawColor(53,150,145);pdf.setLineWidth(.7);pdf.roundedRect(x,y,141.5,98,5,5,'FD');pdf.setFillColor(20,108,115);pdf.roundedRect(x+2,y+2,137.5,22,4,4,'F');pdf.setTextColor(255,255,255);pdf.setFont('helvetica','bold');pdf.setFontSize(23);pdf.text('TOMBOLA • Carlo.Mes',x+6,y+12);pdf.setFontSize(10);pdf.text('Cartella '+String(i+1).padStart(5,'0'),x+6,y+20);pdf.setTextColor(0);pdf.setDrawColor(180,195,195);c.rows.forEach((r,j)=>r.forEach((v,k)=>{pdf.setFillColor(255,255,255);pdf.roundedRect(x+6+k*19,y+26+j*17,18,16,2,2,'FD');pdf.setFontSize(33);pdf.text(String(v),x+15+k*19,y+37+j*17,{align:'center'})}));pdf.setFillColor(255);pdf.setDrawColor(53,150,145);pdf.roundedRect(x+105,y+62,28,28,2,2,'FD');drawQR(c.id,x+106,y+63,26);pdf.setFontSize(16);pdf.text('LOTTO '+shortLot,x+6,y+88);pdf.setFontSize(7);pdf.text('ID '+seed,x+6,y+94);if(i%50===0){el('progress').textContent='Creazione '+i+' / '+n;await new Promise(r=>setTimeout(r,0))}}pdf.save('Tombola-Lotto-'+shortLot+'-'+seed+'.pdf');el('progress').textContent='PDF pronto. Nessun dato inviato a Supabase.'})}
 async function importBatch(token,restore=false,expectedGameId=null){let m=/^CMT1:(\d+):(\d+)$/.exec(token.trim());if(!m)throw Error('Codice lotto non valido');let seed=Number(m[1]),n=Number(m[2]);if(seed>4294967295||n<100||n>10000)throw Error('Lotto non valido');let fresh=await loadGame();if(!fresh.game||(expectedGameId!==null&&fresh.game.id!==expectedGameId)||fresh.game.screen!=='prizes'||fresh.game.screen_until||fresh.game.prizes.batch_id)throw Error('La partita non è in attesa di un lotto');state=fresh;let list=batchCards(seed,n);let batch=list[0].batch_id;let existing=check(await db.from('tombola_cards').select('id,retired').eq('batch_id',batch).limit(1));if(restore){let total=await db.from('tombola_cards').select('id',{count:'exact',head:true}).eq('batch_id',batch);check(total);if(total.count!==n)throw Error('Lotto non registrato o incompleto');check(await db.from('tombola_cards').update({retired:false}).eq('batch_id',batch));}if(existing.length){let countResult=await db.from('tombola_cards').select('id',{count:'exact',head:true}).eq('batch_id',batch).eq('retired',false);check(countResult);if(countResult.count!==n)throw Error('Lotto già usato o incompleto: ripristina il lotto prima di importarlo');await change({prizes:{...state.game.prizes,batch_id:batch,batch_count:n,started_at:new Date().toISOString()},screen:'board',screen_until:null});return}for(let i=0;i<n;i+=200){check(await db.from('tombola_cards').upsert(list.slice(i,i+200),{onConflict:'id',ignoreDuplicates:true}));msg('Importazione '+Math.min(i+200,n)+' / '+n)}msg('Lotto importato: '+n+' cartelle');await change({prizes:{...state.game.prizes,batch_id:batch,batch_count:n,started_at:new Date().toISOString()},screen:'board',screen_until:null})}
 function animateOrb(){
- const orb=el('draworb'), number=state.game?.prizes.roll_sequence?.at(-1);
+ const orb=el('draworb'), number=projectedNumber;
  if(orb && orb.closest('.drawstage')?.dataset.key===state.game.id+'|'+state.game.prizes.draw_pending && Number.isInteger(number) && orb.textContent!==String(number)) orb.textContent=String(number);
 }
 function enhance(){animateOrb();if(page==='ipad'&&el('scan')&&!el('scan').dataset.auto){el('scan').dataset.auto='1';if(!scanner&&!el('result')?.hasChildNodes())setTimeout(()=>el('scan')?.click(),0)}if(page==='ipad'&&state.game?.screen==='prizes'&&!state.game.screen_until&&!document.querySelector('.lotdialog')&&el('new')&&!el('importlot')){let b=document.createElement('button');b.id='importlot';b.textContent='＋ Importa lotto cartelle';b.onclick=()=>{let d=document.createElement('dialog');d.innerHTML='<h2>Importa lotto</h2><p id="lotinfo">Scansiona il QR della copertina per riconoscere automaticamente il lotto.</p><div id="lotreader"></div><div class="row"><button id="lotnew" class="primary">Scansiona lotto</button></div>';document.body.append(d);d.className='lotdialog';d.showModal();let cam=null,reading=false;const button=el('lotnew'),info=el('lotinfo');async function stop(){if(cam){let c=cam;cam=null;try{await c.stop();c.clear()}catch{}}}function retry(message){reading=false;info.textContent=message;button.disabled=false;button.textContent='Scansiona lotto';button.onclick=start}async function start(){if(reading)return;reading=true;button.disabled=true;info.textContent='Inquadra il QR della copertina del lotto.';try{if(!window.Html5Qrcode)await new Promise((ok,no)=>{let script=document.createElement('script');script.src='https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js';script.onload=ok;script.onerror=no;document.head.append(script)});cam=new Html5Qrcode('lotreader');let accepted=false;await cam.start({facingMode:'environment'},{fps:10,qrbox:{width:220,height:220}},async token=>{if(accepted||!cam||!/^CMT1:\d+:\d+$/.test(token))return;accepted=true;await stop();info.textContent='Controllo del lotto in corso…';try{let [,seedText,nText]=token.split(':'),seed=Number(seedText),n=Number(nText);if(!Number.isInteger(seed)||seed<0||seed>4294967295||!Number.isInteger(n)||n<100||n>10000)throw Error('Lotto non valido');let batch=batchCards(seed,1)[0].batch_id;let result=await db.from('tombola_cards').select('id',{count:'exact',head:true}).eq('batch_id',batch);check(result);if(typeof result.count!=='number')throw Error('Impossibile verificare il lotto');if(result.count!==0&&result.count!==n)throw Error('Lotto registrato solo parzialmente o non corrispondente. Controlla il lotto.');let used=result.count===n;info.textContent=used?'Questo lotto è già stato utilizzato. Ritira tutte le cartelle distribuite in precedenza prima di riutilizzarlo.':'Questo lotto non è mai stato utilizzato.';button.textContent=used?'Riutilizza lotto':'Usalo per la prima volta';button.disabled=false;button.onclick=async()=>{button.disabled=true;info.textContent='Importazione in corso…';await run(async()=>{await importBatch(token,used);d.close();d.remove();await refresh()});if(d.isConnected)retry('Importazione non completata. Scansiona nuovamente il lotto.')}}catch(err){retry(err.message||String(err))}})}catch(err){await stop();retry(err.message||String(err))}}button.onclick=start;d.oncancel=ev=>ev.preventDefault()};b.click()}}
