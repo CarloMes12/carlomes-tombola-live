@@ -58,6 +58,12 @@ async function boot(){if(!await requireOperator()){app.innerHTML='<div class="pa
    const display=app.querySelector('.panel .big');
    if(display&&Number.isInteger(number))display.textContent=String(number);
  }
+ if(page==='pc'&&event?.table==='tombola_draws'&&event.eventType==='INSERT'){
+   const d=event.new;
+   if(d?.game_id===state.game?.id&&d.position===state.draws.length+1&&Number.isInteger(d.number)){
+     state={...state,draws:[...state.draws,d]};render();
+   }
+ }
  return refresh().then(()=>{settleDraw();suspense()}).catch(e=>msg(e.message));
 });
  if(page==='schermo'){
@@ -118,7 +124,24 @@ function showProjectorVerdict(game){
  presentCardVerdict(game);
  render();
 }
-async function refresh(){if(!['pc','ipad','schermo'].includes(page))return;let previous=JSON.stringify(state);let incoming;try{incoming=await loadGame();setConnection44(true)}catch(e){setConnection44(false);throw e}if(incoming.game?.id===state.game?.id&&Number(incoming.game?.revision)<Number(state.game?.revision))return;state=incoming;presentCardVerdict(incoming.game);if(previous===JSON.stringify(state)&&app.dataset.rendered==='yes'){if(!document.querySelector('dialog[open]')&&!scanner)render();return;}if(scanner&&screen()!=='verification'){let old=scanner;scanner=null;try{await old.stop();old.clear()}catch{}}if(!scanner&&(!el('result')?.hasChildNodes()||screen()!=='verification')&&!document.querySelector('dialog[open]')&&!['INPUT','SELECT'].includes(document.activeElement?.tagName))render();if(page!=='schermo')msg('Regia collegata')}
+let projectorNeedsSnapshot=true;
+function alignProjector(snapshot){
+ if(page!=='schermo'||!projectorNeedsSnapshot)return;
+ projectorNeedsSnapshot=false;
+ const g=snapshot.game;
+ visibleDrawKey=g?g.id+'|'+g.prizes.draw_pending:'';
+ fadingDraw=false;
+ visualKey='';
+}
+function resetProjection(){
+ if(page!=='schermo')return;
+ projectorNeedsSnapshot=true;
+ document.querySelectorAll('.drawstage').forEach(stage=>stage.remove());
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)resetProjection()});
+window.addEventListener('pagehide',resetProjection);
+window.addEventListener('pageshow',event=>{if(event.persisted){resetProjection();refresh().catch(e=>msg(e.message))}});
+async function refresh(){if(!['pc','ipad','schermo'].includes(page))return;let previous=JSON.stringify(state);let incoming;try{incoming=await loadGame();setConnection44(true)}catch(e){setConnection44(false);throw e}if(incoming.game?.id===state.game?.id&&Number(incoming.game?.revision)<Number(state.game?.revision))return;if(document.hidden&&page==='schermo')resetProjection();else alignProjector(incoming);if(incoming.game?.id===state.game?.id&&incoming.draws.length<state.draws.length)return;state=incoming;presentCardVerdict(incoming.game);if(previous===JSON.stringify(state)&&app.dataset.rendered==='yes'){if(!document.querySelector('dialog[open]')&&!scanner)render();return;}if(scanner&&screen()!=='verification'){let old=scanner;scanner=null;try{await old.stop();old.clear()}catch{}}if(!scanner&&(!el('result')?.hasChildNodes()||screen()!=='verification')&&!document.querySelector('dialog[open]')&&!['INPUT','SELECT'].includes(document.activeElement?.tagName))render();if(page!=='schermo')msg('Regia collegata')}
 async function change(p){if(!connectionOK)throw Error('Connessione assente');let g=state.game;if(!g)return;
  if(p.screen==='confirmed'||p.screen==='rejected'){
    const prizes={...g.prizes,...p.prizes};
@@ -128,7 +151,7 @@ async function change(p){if(!connectionOK)throw Error('Connessione assente');let
  let r=check(await db.from('tombola_games').update({...p,revision:g.revision+1}).eq('id',g.id).eq('revision',g.revision).select());if(!r.length)throw Error('Stato aggiornato da un altro dispositivo. Riprova.');await refresh()}
 async function normalizeBoard(){let g=state.game;if(g?.screen==='confirmed'&&screen()==='finished'){await change({screen:'finished',screen_until:null});return}if(g&&g.screen!=='board'&&screen()==='board'){try{await change({screen:'board',screen_until:null,...(g.prizes.instructions46?{prizes:{...g.prizes,instructions46:false}}:{})})}catch(e){await refresh();if(state.game?.screen!=='board')throw e}}}
 async function draw(){if(!connectionOK)return;if(!state.game?.prizes.batch_id||screen()!=='board'||!current()||state.draws.length>=90)return;if(page==='pc'){try{audio??=new AudioContext();audio.resume().catch(()=>{})}catch{}}await normalizeBoard();check(await db.rpc('tombola_roll',{p_game:state.game.id,p_action:'prepare'}));await refresh()}
-let settling=false;async function settleDraw(){if(!connectionOK)return;if(settling||!['pc','ipad'].includes(page))return;let g=state.game;if(!g||g.screen!=='number'||!g.prizes.roll_sequence)return;if(g.screen_until&&screen()==='board'&&state.draws.length>=g.prizes.draw_pending){settling=true;try{render();await normalizeBoard();render()}catch(e){msg(e.message)}finally{settling=false}return}let action=!g.screen_until?'start':g.screen_until&&Date.now()>=Date.parse(g.prizes.roll_start||g.screen_until)+(g.prizes.roll_start?1500:-2000)&&state.draws.length<g.prizes.draw_pending?'settle':null;if(!action)return;settling=true;try{if(action==='start'){const start=Date.now();check(await db.from('tombola_games').update({screen_until:new Date(start+3500).toISOString(),prizes:{...g.prizes,roll_start:new Date(start).toISOString()},revision:g.revision+1}).eq('id',g.id).eq('revision',g.revision))}else check(await db.rpc('tombola_roll',{p_game:g.id,p_action:action}));await refresh()}catch(e){msg(e.message)}finally{settling=false}}
+let settling=false;async function settleDraw(){if(!connectionOK)return;if(settling||!['pc','ipad'].includes(page))return;let g=state.game;if(!g||g.screen!=='number'||!g.prizes.roll_sequence)return;if(g.screen_until&&screen()==='board'&&state.draws.length>=g.prizes.draw_pending){settling=true;try{render();await normalizeBoard();render()}catch(e){msg(e.message)}finally{settling=false}return}let action=!g.screen_until?'start':state.draws.length<g.prizes.draw_pending?'settle':null;if(!action)return;settling=true;try{if(action==='start'){const start=Date.now();check(await db.from('tombola_games').update({screen_until:new Date(start+3500).toISOString(),prizes:{...g.prizes,roll_start:new Date(start).toISOString()},revision:g.revision+1}).eq('id',g.id).eq('revision',g.revision))}else check(await db.rpc('tombola_roll',{p_game:g.id,p_action:action}));await refresh()}catch(e){msg(e.message)}finally{settling=false}}
 if(['pc','ipad','schermo'].includes(page)){setInterval(settleDraw,100);document.addEventListener('visibilitychange',()=>{refresh().then(settleDraw).catch(()=>{})});}
 async function toggle(s){if(!state.game?.prizes.batch_id)return;let old=screen();if(state.game.screen==='prizes'&&!state.game.screen_until)return;if(old===s){await change(s==='verification'?{prizes:{...state.game.prizes,rejection_reason:'Verifica annullata.',cancelled_count:Number(state.game.prizes.cancelled_count||0)+1},screen:'rejected',screen_until:new Date(Date.now()+4500).toISOString()}:{screen:'board',screen_until:null});return}if(old!=='board'||(s==='verification'&&state.draws.length<2))return;await normalizeBoard();if(s==='verification'&&state.draws.length<2)return;await change({screen:s,screen_until:new Date(Date.now()+120000).toISOString()});sound()}
 let lastCue='';
@@ -163,6 +186,7 @@ let visibleDrawKey='', fadingDraw=false;
 function projectorMode(mode,game){
  if(page!=='schermo'||!game)return mode;
  const key=game.id+'|'+game.prizes.draw_pending;
+ if((document.hidden||projectorNeedsSnapshot)&&mode==='number')return 'board';
  if(mode!=='number'&&mode!=='board'){visibleDrawKey=key;fadingDraw=false;return mode}
  if(mode==='board'&&!el('draworb'))fadingDraw=false;
  if(mode==='number'){
