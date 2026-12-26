@@ -67,10 +67,12 @@ body[data-page=schermo] .final78{justify-content:center;padding-block:4vh}
 
 @keyframes drawFade {
   0%, 100% { opacity: 0 }
-  12.5%, 87.5% { opacity: 1 }
+  14.285714%, 85.714286% { opacity: 1 }
 }
-body[data-page=schermo] .drawstage { animation: drawFade 4s ease-in-out both }
-body[data-page=schermo] .drawstage .draworb { animation: none }
+body[data-page=schermo] .drawstage { animation: drawFade 3.5s ease-in-out both }
+@keyframes orbFocus { from { transform:scale(.975) } to { transform:scale(1) } }
+body[data-page=schermo] .drawstage .draworb { animation:orbFocus .5s cubic-bezier(.2,.8,.2,1) both }
+@media (prefers-reduced-motion:reduce){body[data-page=schermo] .drawstage .draworb{animation:none}}
 
 body[data-page=schermo] .drawstage {
  position:fixed; inset:0; z-index:12; margin:0; width:auto; height:auto;
