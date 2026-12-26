@@ -21,8 +21,8 @@ function receiveDrawCue(cue){
  if(cue.key===displayedDraw && (!cue.done||displayDeadline===0))return;
  clearTimeout(displayTimer);
  displayedDraw=cue.key;
- displayDeadline=cue.done?0:Date.now()+3500;
- if(displayDeadline)displayTimer=setTimeout(()=>receiveDrawCue({...cue,done:true}),3500);
+ displayDeadline=cue.done?0:Date.now()+3000;
+ if(displayDeadline)displayTimer=setTimeout(()=>receiveDrawCue({...cue,done:true}),3000);
  render();
  if(cue.done&&state.game.screen==='number'&&state.draws.length<state.game.prizes.draw_pending)
    refresh().then(settleDraw).catch(e=>msg(e.message));
@@ -32,6 +32,7 @@ const screen=()=>{let g=state.game;
    if(displayDeadline>Date.now())return 'number';
    if(state.draws.length>=g.prizes.draw_pending)return 'board';
  }
+ if(g?.screen==='number'&&['pc','ipad'].includes(page)&&state.draws.length>=g.prizes.draw_pending&&Date.now()>=Date.parse(g.prizes.roll_start)+3000)return 'board';
  return !g?'idle':g.screen==='number'&&g.prizes.draw_pending>state.draws.length?'number':g.screen_until&&Date.parse(g.screen_until)<Date.now()?(g.screen==='confirmed'&&g.prizes.finished_at===g.screen_until?'finished':'board'):g.screen==='prizes'&&g.screen_until&&g.prizes.instructions46?'instructions':g.screen};
 const qr=(s)=>{let q=window.qrcode(0,'M');q.addData(s);q.make();return q};
 const sound=()=>{return;try{audio??=new AudioContext();audio.resume();let o=audio.createOscillator(),v=audio.createGain();o.connect(v);v.connect(audio.destination);o.frequency.setValueAtTime(440,audio.currentTime);o.frequency.exponentialRampToValueAtTime(880,audio.currentTime+.2);v.gain.setValueAtTime(.08,audio.currentTime);v.gain.exponentialRampToValueAtTime(.001,audio.currentTime+.4);o.start();o.stop(audio.currentTime+.4)}catch{}};
