@@ -13,7 +13,26 @@ function confirmationTiming(g, reason){
  if(final)prizes.finished_at=until;
  return {screen_until:until,prizes};
 }
-const screen=()=>{let g=state.game;if(page==='pc'&&g&&['number','board'].includes(g.screen)&&projectedKey===g.id+'|'+g.prizes.draw_pending&&Date.now()<projectedUntil)return 'number';return !g?'idle':g.screen==='number'&&g.prizes.draw_pending>state.draws.length?'number':g.screen_until&&Date.parse(g.screen_until)<Date.now()?(g.screen==='confirmed'&&g.prizes.finished_at===g.screen_until?'finished':'board'):g.screen==='prizes'&&g.screen_until&&g.prizes.instructions46?'instructions':g.screen};
+let displayedDraw='',displayDeadline=0,displayTimer;
+function receiveDrawCue(cue){
+ if(!['pc','ipad'].includes(page)||!cue||cue.game!==state.game?.id||
+    cue.key!==cue.game+'|'+state.game.prizes.draw_pending||
+    !['board','number'].includes(state.game.screen))return;
+ if(cue.key===displayedDraw && (!cue.done||displayDeadline===0))return;
+ clearTimeout(displayTimer);
+ displayedDraw=cue.key;
+ displayDeadline=cue.done?0:Date.now()+3500;
+ if(displayDeadline)displayTimer=setTimeout(()=>receiveDrawCue({...cue,done:true}),3500);
+ render();
+ if(cue.done&&state.game.screen==='number'&&state.draws.length<state.game.prizes.draw_pending)
+   refresh().then(settleDraw).catch(e=>msg(e.message));
+}
+const screen=()=>{let g=state.game;
+ if(g&&['pc','ipad'].includes(page)&&['number','board'].includes(g.screen)&&displayedDraw===g.id+'|'+g.prizes.draw_pending){
+   if(displayDeadline>Date.now())return 'number';
+   if(state.draws.length>=g.prizes.draw_pending)return 'board';
+ }
+ return !g?'idle':g.screen==='number'&&g.prizes.draw_pending>state.draws.length?'number':g.screen_until&&Date.parse(g.screen_until)<Date.now()?(g.screen==='confirmed'&&g.prizes.finished_at===g.screen_until?'finished':'board'):g.screen==='prizes'&&g.screen_until&&g.prizes.instructions46?'instructions':g.screen};
 const qr=(s)=>{let q=window.qrcode(0,'M');q.addData(s);q.make();return q};
 const sound=()=>{return;try{audio??=new AudioContext();audio.resume();let o=audio.createOscillator(),v=audio.createGain();o.connect(v);v.connect(audio.destination);o.frequency.setValueAtTime(440,audio.currentTime);o.frequency.exponentialRampToValueAtTime(880,audio.currentTime+.2);v.gain.setValueAtTime(.08,audio.currentTime);v.gain.exponentialRampToValueAtTime(.001,audio.currentTime+.4);o.start();o.stop(audio.currentTime+.4)}catch{}};
 if(page==='index'){app.innerHTML='<div class="eyebrow">LIVE ENTERTAINMENT SYSTEM</div><h1>La tombola.<br>Un nuovo spettacolo.</h1><p>La tua regia digitale per ogni evento.</p><div class="grid">'+[['pc','01','Regia PC','Estrazioni e premi'],['schermo','02','Schermo live','Tabellone pubblico'],['cartelle','03','Cartelle','Genera e stampa'],['qr','04','Collega iPad','QR di accesso']].map(([p,n,t,d])=>'<a class="tile" target="_blank" rel="noopener" href="'+p+'.html"><span class="eyebrow">'+n+' / LIVE</span><strong>'+t+'</strong><small>'+d+' ↗</small></a>').join('')+'</div>'}
@@ -89,10 +108,10 @@ async function change(p){if(!connectionOK)throw Error('Connessione assente');let
  let r=check(await db.from('tombola_games').update({...p,revision:g.revision+1}).eq('id',g.id).eq('revision',g.revision).select());if(!r.length)throw Error('Stato aggiornato da un altro dispositivo. Riprova.');await refresh()}
 async function normalizeBoard(){let g=state.game;if(g?.screen==='confirmed'&&screen()==='finished'){await change({screen:'finished',screen_until:null});return}if(g&&g.screen!=='board'&&screen()==='board'){try{await change({screen:'board',screen_until:null,...(g.prizes.instructions46?{prizes:{...g.prizes,instructions46:false}}:{})})}catch(e){await refresh();if(state.game?.screen!=='board')throw e}}}
 async function draw(){if(!connectionOK)return;if(!state.game?.prizes.batch_id||screen()!=='board'||!current()||state.draws.length>=90)return;if(page==='pc'){try{audio??=new AudioContext();audio.resume().catch(()=>{})}catch{}}await normalizeBoard();check(await db.rpc('tombola_roll',{p_game:state.game.id,p_action:'prepare'}));await refresh()}
-let settling=false;async function settleDraw(){if(!connectionOK)return;if(settling||!['pc','ipad'].includes(page))return;let g=state.game;if(!g||g.screen!=='number'||!g.prizes.roll_sequence)return;if(g.screen_until&&Date.now()>=Date.parse(g.screen_until)&&state.draws.length>=g.prizes.draw_pending){settling=true;try{render();await normalizeBoard();render()}catch(e){msg(e.message)}finally{settling=false}return}let action=!g.screen_until?'start':g.screen_until&&Date.now()>=Date.parse(g.screen_until)-2000&&state.draws.length<g.prizes.draw_pending?'settle':null;if(!action)return;settling=true;try{if(action==='start'){const start=Date.now();check(await db.from('tombola_games').update({screen_until:new Date(start+3500).toISOString(),prizes:{...g.prizes,roll_start:new Date(start).toISOString()},revision:g.revision+1}).eq('id',g.id).eq('revision',g.revision))}else check(await db.rpc('tombola_roll',{p_game:g.id,p_action:action}));await refresh()}catch(e){msg(e.message)}finally{settling=false}}
+let settling=false;async function settleDraw(){if(!connectionOK)return;if(settling||!['pc','ipad'].includes(page))return;let g=state.game;if(!g||g.screen!=='number'||!g.prizes.roll_sequence)return;if(g.screen_until&&screen()==='board'&&state.draws.length>=g.prizes.draw_pending){settling=true;try{render();await normalizeBoard();render()}catch(e){msg(e.message)}finally{settling=false}return}let action=!g.screen_until?'start':g.screen_until&&Date.now()>=Date.parse(g.prizes.roll_start||g.screen_until)+(g.prizes.roll_start?1500:-2000)&&state.draws.length<g.prizes.draw_pending?'settle':null;if(!action)return;settling=true;try{if(action==='start'){const start=Date.now();check(await db.from('tombola_games').update({screen_until:new Date(start+3500).toISOString(),prizes:{...g.prizes,roll_start:new Date(start).toISOString()},revision:g.revision+1}).eq('id',g.id).eq('revision',g.revision))}else check(await db.rpc('tombola_roll',{p_game:g.id,p_action:action}));await refresh()}catch(e){msg(e.message)}finally{settling=false}}
 if(['pc','ipad','schermo'].includes(page)){setInterval(settleDraw,100);document.addEventListener('visibilitychange',()=>{refresh().then(settleDraw).catch(()=>{})});}
 async function toggle(s){if(!state.game?.prizes.batch_id)return;let old=screen();if(state.game.screen==='prizes'&&!state.game.screen_until)return;if(old===s){await change(s==='verification'?{prizes:{...state.game.prizes,rejection_reason:'Verifica annullata.',cancelled_count:Number(state.game.prizes.cancelled_count||0)+1},screen:'rejected',screen_until:new Date(Date.now()+4500).toISOString()}:{screen:'board',screen_until:null});return}if(old!=='board'||(s==='verification'&&state.draws.length<2))return;await normalizeBoard();if(s==='verification'&&state.draws.length<2)return;await change({screen:s,screen_until:new Date(Date.now()+120000).toISOString()});sound()}
-let lastCue='', projectedUntil=0, projectedKey='';
+let lastCue='';
 let soundedDraw='';
 function ringDraw(key){
  if(page!=='pc'||!audio||audio.state!=='running'||key===soundedDraw)return;
@@ -101,21 +120,28 @@ function ringDraw(key){
 const cueChannel=typeof BroadcastChannel==='function'?new BroadcastChannel('tombola-visible-number'):null;
 function handleVisibleCue(cue){
  if(page!=='pc'||!cue||cue.game!==state.game?.id||cue.key===lastCue||Date.now()-cue.time>3500)return;
- lastCue=cue.key;projectedKey=cue.key;projectedUntil=cue.time+3500;
+ lastCue=cue.key;
  ringDraw(cue.key);
- setTimeout(()=>{visualKey='';render()},Math.max(0,projectedUntil-Date.now())+1);
+
 }
-if(cueChannel)cueChannel.onmessage=e=>handleVisibleCue(e.data);
-else window.addEventListener('storage',e=>{if(e.key==='tombola-visible-number'&&e.newValue)handleVisibleCue(JSON.parse(e.newValue))});
+function applyLocalCue(cue){receiveDrawCue(cue);if(!cue.done)handleVisibleCue(cue)}
+if(cueChannel)cueChannel.onmessage=e=>applyLocalCue(e.data);
+else window.addEventListener('storage',e=>{if(e.key==='tombola-visible-number'&&e.newValue)applyLocalCue(JSON.parse(e.newValue))});
 if(page==='schermo')document.addEventListener('animationstart',event=>{
  if(event.animationName!=='drawFade'||!event.target.querySelector('#draworb'))return;
- const cue={key:visibleDrawKey,game:state.game?.id,time:Date.now()};
- if(cueChannel)cueChannel.postMessage(cue);else localStorage.setItem('tombola-visible-number',JSON.stringify(cue));
+ publishDrawVisibility(false);
 });
+function publishDrawVisibility(done){
+ const cue={key:visibleDrawKey,game:state.game?.id,time:Date.now(),done};
+ if(presenceChannel?.state==='joined')presenceChannel.send({type:'broadcast',event:'draw-visibility',payload:cue}).catch(()=>{});
+ if(cueChannel)cueChannel.postMessage(cue);else localStorage.setItem('tombola-visible-number',JSON.stringify(cue));
+}
 let visibleDrawKey='', fadingDraw=false;
 function projectorMode(mode,game){
  if(page!=='schermo'||!game)return mode;
  const key=game.id+'|'+game.prizes.draw_pending;
+ if(mode!=='number'&&mode!=='board'){visibleDrawKey=key;fadingDraw=false;return mode}
+ if(mode==='board'&&!el('draworb'))fadingDraw=false;
  if(mode==='number'&&key!==visibleDrawKey){visibleDrawKey=key;fadingDraw=true}
  if(key===visibleDrawKey&&(mode==='number'||mode==='board'))return fadingDraw?'number':'board';
  return mode;
@@ -155,7 +181,7 @@ if(s==='number'){
  const drawKey=visibleDrawKey;
  stage.addEventListener('animationend',event=>{
    if(event.target!==stage||event.animationName!=='drawFade'||drawKey!==visibleDrawKey)return;
-   fadingDraw=false;visualKey='';render();
+   fadingDraw=false;publishDrawVisibility(true);visualKey='';render();
  });
  const drawnNumber=g.prizes.roll_sequence?.at(-1);
  setTimeout(()=>{
@@ -369,7 +395,7 @@ function finalStats(g){let wins=state.claims.filter(c=>c.status==='accepted').le
 function confettiMarkup(){return '<div class="tombola-confetti" aria-hidden="true">'+Array.from({length:90},(_,i)=>'<i style="left:'+(i*37%100)+'%;--delay:'+(i%13*.12)+'s;--drift:'+((i%9-4)*24)+'px;background:'+['#54dcca','#ffd45c','#61aaff','#ff7b83','#ffffff'][i%5]+'"></i>').join('')+'</div>'}
 let presenceChannel=null,presenceOnline=new Set();
 function paintPresence(){let node=el('devicepresence');if(!node)return;for(let p of ['pc','ipad','schermo']){let dot=node.querySelector('[data-device="'+p+'"]');if(dot){let on=p===page||presenceOnline.has(p);dot.classList.toggle('online',on);dot.title=on?'Collegato':'Non collegato';dot.setAttribute('aria-label',p+': '+dot.title)}}}
-function startPresence(){if(presenceChannel||!['pc','ipad','schermo'].includes(page))return;presenceChannel=db.channel('tombola-device-presence',{config:{presence:{key:page}}});let sync=()=>{presenceOnline=new Set(Object.entries(presenceChannel.presenceState()).filter(([k,v])=>v.length).map(([k])=>k));paintPresence()};if(page==='schermo')presenceChannel.on('broadcast',{event:'ipad-verdict'},({payload})=>{if(payload?.id===state.game?.id)refresh().catch(e=>msg(e.message))});presenceChannel.on('presence',{event:'sync'},sync).subscribe(async status=>{if(status==='SUBSCRIBED')await presenceChannel.track({device:page});else if(['CLOSED','CHANNEL_ERROR','TIMED_OUT'].includes(status)){presenceOnline.clear();paintPresence()}});window.addEventListener('pagehide',()=>presenceChannel.untrack());window.addEventListener('pageshow',()=>{if(presenceChannel.state==='joined')presenceChannel.track({device:page})})}
+function startPresence(){if(presenceChannel||!['pc','ipad','schermo'].includes(page))return;presenceChannel=db.channel('tombola-device-presence',{config:{presence:{key:page}}});if(page==='ipad'||page==='pc')presenceChannel.on('broadcast',{event:'draw-visibility'},({payload})=>receiveDrawCue(payload));let sync=()=>{presenceOnline=new Set(Object.entries(presenceChannel.presenceState()).filter(([k,v])=>v.length).map(([k])=>k));paintPresence()};if(page==='schermo')presenceChannel.on('broadcast',{event:'ipad-verdict'},({payload})=>{if(payload?.id===state.game?.id)refresh().catch(e=>msg(e.message))});presenceChannel.on('presence',{event:'sync'},sync).subscribe(async status=>{if(status==='SUBSCRIBED')await presenceChannel.track({device:page});else if(['CLOSED','CHANNEL_ERROR','TIMED_OUT'].includes(status)){presenceOnline.clear();paintPresence()}});window.addEventListener('pagehide',()=>presenceChannel.untrack());window.addEventListener('pageshow',()=>{if(presenceChannel.state==='joined')presenceChannel.track({device:page})})}
 function extraControls(){if(!['pc','ipad'].includes(page)||!state.game||!el('new'))return;if(!el('devicepresence')){let p=document.createElement('div');p.id='devicepresence';p.innerHTML=['pc','ipad','schermo'].map((k,i)=>'<span data-device="'+k+'"><i></i>'+['PC','iPad','Proiettore'][i]+'</span>').join('');(app.querySelector('.finishTop78')||el('new').parentElement).after(p);paintPresence()}if(state.game.prizes.batch_id&&!el('lotinfo44')){let p=document.createElement('div');p.id='lotinfo44';let seed=parseInt(state.game.prizes.batch_id.split('-')[0],16);p.textContent='Lotto ID '+seed+' · '+(state.game.prizes.batch_count?state.game.prizes.batch_count+' cartelle':'Conteggio in corso…');el('devicepresence').after(p);if(!state.game.prizes.batch_count){let batch=state.game.prizes.batch_id;db.from('tombola_cards').select('id',{count:'exact',head:true}).eq('batch_id',batch).then(r=>{if(!r.error&&p.isConnected)p.textContent='Lotto ID '+seed+' · '+r.count+' cartelle'})}}if(screen()==='finished')return;if(!el('winlog')){let b=document.createElement('button');b.id='winlog';b.textContent='Registro vincite';el('new').after(b);b.onclick=()=>run(async()=>{let f=await loadGame();if(!f.game)return;let d=document.createElement('dialog');d.className='winlogdialog';let claims=f.claims.filter(c=>c.status==='accepted').sort((a,b)=>a.prize_index-b.prize_index),seq=sequence(f.game);d.innerHTML='<div class="loghead"><div><div class="eyebrow">CARLO.MES · REGISTRO PARTITA</div><h2>Registro vincite</h2></div><button class="logclose">Chiudi ×</button></div><div class="logstats"><div><small>Premi assegnati</small><strong>'+claims.length+'</strong></div><div><small>Premi rimanenti</small><strong>'+Math.max(0,seq.length-claims.length)+'</strong></div><div><small>Numeri estratti</small><strong>'+f.draws.length+' / 90</strong></div></div><div class="winloglist">'+types.map(t=>{let group=claims.filter(c=>c.prize_type===t);return '<section><h3>'+esc(t)+' <small>'+group.length+' / '+Number(f.game.prizes[t]||0)+'</small></h3>'+(group.length?group.map(c=>'<div class="logentry"><strong>'+esc(seq[c.prize_index]?.label||c.prize_type)+'</strong><span>Cartella '+esc(String(parseInt(c.card_id.split('-').at(-1),16)).padStart(5,'0'))+'</span><span>'+(c.row_number?'Riga '+c.row_number:'Cartella intera')+'</span><time>'+esc(new Date(c.created_at).toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'}))+'</time></div>').join(''):'<p>Nessuna vincita assegnata</p>')+'</section>'}).join('')+'</div><p class="logtimer">Chiusura automatica tra <span>60</span> s</p>';document.body.append(d);d.querySelector('.logclose').onclick=()=>d.close();let end=Date.now()+60000,timer=setInterval(()=>{let left=Math.max(0,Math.ceil((end-Date.now())/1000));d.querySelector('.logtimer span').textContent=left;if(!left&&d.open)d.close()},250);d.onclose=()=>{clearInterval(timer);d.remove()};d.showModal()})}if(!el('welcomeedit')&&screen()!=='finished'){let b=document.createElement('button');b.id='welcomeedit';b.textContent='Titolo evento';el('new').after(b);b.onclick=()=>{let opened=state.game,d=document.createElement('dialog');d.innerHTML='<form><h2>Titolo evento</h2><p>Massimo 20 caratteri. Lascia vuoto per mostrare solo Carlo.Mes al centro.</p><input name="title" maxlength="20" placeholder="La grande tombola di Capodanno"><div class="row"><button value="cancel">Annulla</button><button class="primary" value="save">Salva</button></div></form>';d.querySelector('input').value=state.game.prizes.welcome_title||'';if(page==='ipad'){let input=d.querySelector('input');input.readOnly=true;input.inputMode='none';input.tabIndex=-1;d.classList.add('titlekeyboard');let keyboard=document.createElement('div');keyboard.className='virtualkeyboard';let caps=true;function keys(){keyboard.replaceChildren();for(let line of ['1234567890','QWERTYUIOP','ASDFGHJKL','ZXCVBNM','ÀÈÉÌÒÙ.,!?-']){let row=document.createElement('div');for(let char of line){let b=document.createElement('button');b.type='button';b.textContent=caps?char:char.toLowerCase();b.onclick=()=>{if(input.value.length<20)input.value+=b.textContent;count.textContent=input.value.length+' / 20'};row.append(b)}keyboard.append(row)}let row=document.createElement('div');for(let [label,action] of [['Maiusc',()=>{caps=!caps;keys()}],['Spazio',()=>{if(input.value.length<20)input.value+=' '}],['⌫',()=>{input.value=input.value.slice(0,-1)}],['Cancella',()=>{input.value=''}]]){let b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=()=>{action();count.textContent=input.value.length+' / 20'};row.append(b)}keyboard.append(row)}let count=document.createElement('small');count.textContent=input.value.length+' / 20';input.after(count,keyboard);keys()}document.body.append(d);wireSettings94(d,()=>saveGameSettings94(opened,{welcome_title:d.querySelector('input').value.trim().slice(0,20)}))}}}
 if(['pc','ipad'].includes(page)){new MutationObserver(extraControls).observe(app,{childList:true,subtree:true});extraControls()}
 
