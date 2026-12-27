@@ -19,6 +19,7 @@
 #readerTest #closeReader{justify-content:center;min-width:120px}
 </style></head><body data-page="pc"><div id="ambient"></div><header><a href="index.html" target="_blank" rel="noopener">Carlo.Mes <b>TOMBOLA LIVE</b></a><span>Regia principale</span></header><main id="app"><p>Caricamento…</p></main><footer>CARLO.MES • LIVE ENTERTAINMENT <button type="button" id="testReader">Prova lettore QR</button> <span id="status"></span></footer><dialog id="readerTest" aria-labelledby="readerTitle"><div class="readerMark" aria-hidden="true">QR</div><h2 id="readerTitle">Prova lettore QR</h2><p>Inquadra una cartella e premi il grilletto.</p><p id="readerResult" role="status"></p><button type="button" id="closeReader">Chiudi</button></dialog>
 <script type="module">
+import {parseCardQr} from './assets/card-qr.js';
 const dialog=document.querySelector('#readerTest');
 const result=document.querySelector('#readerResult');
 let code='';
@@ -29,7 +30,7 @@ dialog.addEventListener('keydown',event=>{
  if(event.ctrlKey||event.metaKey||event.altKey)return;
  if(event.key==='Enter'&&code){
    event.preventDefault();
-   const card=/^[0-9a-f]{8}-0000-4000-8000-([0-9a-f]{12})$/i.exec(code);
+   const card=/^[0-9a-f]{8}-0000-4000-8000-([0-9a-f]{12})$/i.exec(parseCardQr(code)?.id||'');
    const number=card?parseInt(card[1],16):0;
    result.textContent=number>=1&&number<=10000?'Cartella '+String(number).padStart(3,'0')+' letta ✓ · Invio ricevuto':'QR cartella non riconosciuto. Riprova.';
    code='';
@@ -40,4 +41,4 @@ dialog.addEventListener('keydown',event=>{
  }
 });
 document.querySelector('#closeReader').onclick=()=>dialog.close();
-</script><script type="module" src="assets/live.js?v=missingNumbers"></script></body></html>
+</script><script type="module" src="assets/live.js?v=shortQr1"></script></body></html>
