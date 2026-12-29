@@ -14,8 +14,9 @@
         const h = pdf.internal.pageSize.getHeight();
         pdf.setDrawColor(0);
         pdf.setLineWidth(0.1);
-        pdf.line(w / 2, 0, w / 2, h);
-        pdf.line(0, h / 2, w, h / 2);
+        const margin = 8; // mm di margine stampabile alle estremità delle guide
+        pdf.line(w / 2, margin, w / 2, h - margin);
+        pdf.line(margin, h / 2, w - margin, h / 2);
       }
       pdf.setPage(previous);
       return save.apply(this, saveArgs);
