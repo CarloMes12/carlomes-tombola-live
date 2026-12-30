@@ -16,7 +16,7 @@ export function parseCardQr(text){
 }
 
 export function parseLotQr(text){
-  const cover=/^CMT1:(\d{1,10}):(\d{3,5})$/i.exec(text.trim());
+  const cover=/^CMT1[:ç](\d{1,10})[:ç](\d{3,5})$/i.exec(text.trim());
   if(cover){
     const seed=Number(cover[1]), total=Number(cover[2]);
     return seed<=4294967295 && total>=100 && total<=10000 ? {seed,total} : null;
