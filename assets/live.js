@@ -5,7 +5,21 @@ const el=(id)=>document.getElementById(id), esc=s=>String(s).replace(/[&<>"']/g,
 const floats=[];for(let i=0;i<10;i++){let d=document.createElement('div');d.className='float';d.innerHTML='<b>CARLO.MES · TOMBOLA</b><div class="floatgrid">'+Array.from({length:15},(_,j)=>'<span>'+((i*13+j*7)%90+1)+'</span>').join('')+'</div>';d.style.cssText='left:0;top:0;animation:none;will-change:transform';document.querySelector('#ambient').append(d);floats.push({d,x:(i%5+.5)*innerWidth/5,y:(Math.floor(i/5)+.5)*innerHeight/2,vx:(i%2?1:-1)*(22+i*2),vy:(i%3?1:-1)*(17+i),angle:(i-5)*3,spin:(i%2?1:-1)*(2+i*.4)})}let floatTime=performance.now();function moveFloats(now){let dt=Math.min(.05,(now-floatTime)/1000);floatTime=now;let w=innerWidth,h=innerHeight;for(let p of floats){p.x+=p.vx*dt;p.y+=p.vy*dt;let rx=p.d.offsetWidth/2,ry=p.d.offsetHeight/2;if(p.x<rx||p.x>w-rx){p.vx=p.x<rx?Math.abs(p.vx):-Math.abs(p.vx);p.x=Math.max(rx,Math.min(w-rx,p.x))}if(p.y<ry||p.y>h-ry){p.vy=p.y<ry?Math.abs(p.vy):-Math.abs(p.vy);p.y=Math.max(ry,Math.min(h-ry,p.y))}}for(let i=0;i<floats.length;i++)for(let j=i+1;j<floats.length;j++){let p=floats[i],q=floats[j],dx=q.x-p.x,dy=q.y-p.y,ox=(p.d.offsetWidth+q.d.offsetWidth)/2+8-Math.abs(dx),oy=(p.d.offsetHeight+q.d.offsetHeight)/2+8-Math.abs(dy);if(ox>0&&oy>0){if(ox<oy){let sign=dx>=0?1:-1;p.x-=sign*ox/2;q.x+=sign*ox/2;p.vx=-sign*Math.abs(p.vx);q.vx=sign*Math.abs(q.vx)}else{let sign=dy>=0?1:-1;p.y-=sign*oy/2;q.y+=sign*oy/2;p.vy=-sign*Math.abs(p.vy);q.vy=sign*Math.abs(q.vy)}}}for(let p of floats){p.angle+=p.spin*dt;p.d.style.transform='translate3d('+(p.x-p.d.offsetWidth/2)+'px,'+(p.y-p.d.offsetHeight/2)+'px,0) rotate('+p.angle+'deg)'};requestAnimationFrame(moveFloats)}requestAnimationFrame(moveFloats);
 function showError94(message){const existing=el('error94');if(existing){existing.querySelector('p').textContent=message;return}const d=document.createElement('dialog');d.id='error94';d.className='finishdialog';d.setAttribute('aria-label','Attenzione');d.innerHTML='<form method="dialog"><h2>Attenzione</h2><p style="overflow-wrap:anywhere"></p><div class="row"><button class="primary">OK</button></div></form>';d.querySelector('p').textContent=message;document.body.append(d);d.addEventListener('close',()=>{d.remove();if(!document.querySelector('dialog[open]')&&!scanner&&['pc','ipad'].includes(page)){render();enhance()}},{once:true});d.showModal()}
 const check=r=>{if(r.error)throw r.error;return r.data}, run=async f=>{if(busy)return;if(['pc','ipad'].includes(page)&&state.game&&!connectionOK){msg('Connessione assente: attendi la riconnessione');return}busy=true;try{await f()}catch(e){msg(e.message||String(e));showError94(e.message||String(e))}finally{busy=false}};
-const sequence=g=>types.flatMap(t=>Array.from({length:Number(g.prizes[t]||0)},(_,i)=>({type:t,label:(Number(g.prizes[t])>1?(i+1)+'° ':'')+t})));
+function sequence(g){
+ const awards=types.flatMap(t=>Array.from({length:Number(g.prizes[t]||0)},(_,i)=>({type:t,label:(Number(g.prizes[t])>1?(i+1)+'° ':'')+t})));
+ for(const index of g.prizes.early_tombola_slots||[]){
+   const source=awards.findIndex((award,i)=>i>=index&&award.type==='tombola');
+   if(source>index)awards.splice(index,0,awards.splice(source,1)[0]);
+ }
+ return awards;
+}
+function scannedAwardGame(g,rows,draws){
+ const awards=sequence(g),index=g.prize_index;
+ if(awards[index]?.type!=='cinquina'||!awards.slice(index+1).some(p=>p.type==='tombola'))return g;
+ const numbers=rows.flat(),drawn=new Set(draws.map(d=>d.number));
+ if(numbers.length!==15||!numbers.every(n=>drawn.has(n)))return g;
+ return {...g,prizes:{...g.prizes,early_tombola_slots:[...(g.prizes.early_tombola_slots||[]),index]}};
+}
 const current=()=>state.game&&sequence(state.game)[state.game.prize_index];
 function confirmationTiming(g, reason){
  const final=g.prize_index+1>=sequence(g).length;
@@ -115,7 +129,7 @@ async function refresh(){if(!['pc','ipad','schermo'].includes(page))return;let p
 async function change(p){if(!connectionOK)throw Error('Connessione assente');let g=state.game;if(!g)return;
  if(p.screen==='confirmed'||p.screen==='rejected'){
    const prizes={...g.prizes,...p.prizes};
-   prizes.last_verdict={revision:g.revision+1,mode:p.screen,label:sequence(g)[g.prize_index]?.label||'',reason:p.screen==='confirmed'?prizes.acceptance_reason:prizes.rejection_reason,until:p.screen_until};
+   prizes.last_verdict={revision:g.revision+1,mode:p.screen,label:sequence({...g,prizes})[g.prize_index]?.label||'',reason:p.screen==='confirmed'?prizes.acceptance_reason:prizes.rejection_reason,until:p.screen_until};
    p={...p,prizes};
  }
  let r=check(await db.from('tombola_games').update({...p,revision:g.revision+1}).eq('id',g.id).eq('revision',g.revision).select());if(!r.length)throw Error('Stato aggiornato da un altro dispositivo. Riprova.');await refresh()}
@@ -229,7 +243,7 @@ function missingNumbers(numbers, drawn){
  if(missing.length===1)return 'manca il '+missing[0];
  return 'mancano '+missing.slice(0,-1).join(', ')+' e '+missing.at(-1);
 }
-async function lookup(code,automatic=false,session=null){let fresh=await loadGame(),g=fresh.game;if(!g||g.screen!=='verification'||!g.prizes.batch_id)return;if(session && (session.id!==g.id || session.until!==g.screen_until))return;const parsed=parseCardQr(code);
+async function lookup(code,automatic=false,session=null){let fresh=await loadGame(),g=fresh.game;const direct=automatic&&session?.direct===true;if(!g||g.screen!==(direct?'board':'verification')||!g.prizes.batch_id||(direct&&(fresh.draws.length<2||g.revision!==session.revision)))return;if(session && (session.id!==g.id || session.until!==g.screen_until))return;const parsed=parseCardQr(code);
  if(!parsed)throw Error('Codice cartella non valido.');
  if(parsed.total!==null&&parsed.id.slice(0,8)===g.prizes.batch_id.slice(0,8)&&g.prizes.batch_count&&parsed.total!==Number(g.prizes.batch_count))throw Error('La quantità nel codice non corrisponde al lotto in gioco.');
  let c=check(await db.from('tombola_cards').select('*').eq('id',parsed.id).maybeSingle());if(!c||c.retired||c.batch_id!==g.prizes.batch_id){
@@ -240,12 +254,12 @@ async function lookup(code,automatic=false,session=null){let fresh=await loadGam
  state=latest;
  await change({screen:'rejected',screen_until:new Date(Date.now()+4500).toISOString(),prizes:{...g.prizes,rejection_reason:reason,rejected_count:Number(g.prizes.rejected_count||0)+1}});
  return;
-}let p=sequence(g)[g.prize_index];if(!p)return;let rows=c.rows.map(r=>r.filter(Boolean)),result=el('result');if(!automatic&&!result)return;function assess(f){let drawn=new Set(f.draws.map(d=>d.number)),used=i=>f.claims.some(x=>x.card_id===c.id&&x.row_number===i+1&&x.status==='accepted'),need=types.indexOf(p.type)+2,valid=rows.map((r,i)=>!used(i)&&r.filter(n=>drawn.has(n)).length>=need),row=p.type==='tombola'?null:valid.indexOf(true)+1,ok=p.type==='tombola'?rows.flat().length===15&&rows.flat().every(n=>drawn.has(n))&&!f.claims.some(x=>x.card_id===c.id&&x.prize_type==='tombola'&&x.status==='accepted'):row>0;let counts=rows.map(r=>r.filter(n=>drawn.has(n)).length),reason='';if(!ok){if(p.type==='tombola'){let total=counts.reduce((a,b)=>a+b,0);reason=total===15?'Questa cartella ha già ottenuto la tombola.':'Per la tombola '+missingNumbers(rows.flat(),drawn)+'.'}else{let blocked=counts.map((n,i)=>n>=need&&used(i)?i+1:null).filter(Boolean),available=counts.filter((n,i)=>!used(i));if(blocked.length)reason=(blocked.length===1?'La riga '+blocked[0]+' ha già ricevuto un premio.':'Le righe '+blocked.join(', ')+' hanno già ricevuto un premio.');else if(!available.length)reason='Tutte le righe di questa cartella sono già state premiate.';else if(p.type==='cinquina'){
+}let p=sequence(g)[g.prize_index];if(!p)return;let rows=c.rows.map(r=>r.filter(Boolean)),result=el('result');if(!automatic&&!result)return;function assess(f){const awardGame=scannedAwardGame(f.game,rows,f.draws),p=sequence(awardGame)[f.game.prize_index];let drawn=new Set(f.draws.map(d=>d.number)),used=i=>f.claims.some(x=>x.card_id===c.id&&x.row_number===i+1&&x.status==='accepted'),need=types.indexOf(p.type)+2,valid=rows.map((r,i)=>!used(i)&&r.filter(n=>drawn.has(n)).length>=need),row=p.type==='tombola'?null:valid.indexOf(true)+1,ok=p.type==='tombola'?rows.flat().length===15&&rows.flat().every(n=>drawn.has(n))&&!f.claims.some(x=>x.card_id===c.id&&x.prize_type==='tombola'&&x.status==='accepted'):row>0;let counts=rows.map(r=>r.filter(n=>drawn.has(n)).length),reason='';if(!ok){if(p.type==='tombola'){let total=counts.reduce((a,b)=>a+b,0);reason=total===15?'Questa cartella ha già ottenuto la tombola.':'Per la tombola '+missingNumbers(rows.flat(),drawn)+'.'}else{let blocked=counts.map((n,i)=>n>=need&&used(i)?i+1:null).filter(Boolean),available=counts.filter((n,i)=>!used(i));if(blocked.length)reason=(blocked.length===1?'La riga '+blocked[0]+' ha già ricevuto un premio.':'Le righe '+blocked.join(', ')+' hanno già ricevuto un premio.');else if(!available.length)reason='Tutte le righe di questa cartella sono già state premiate.';else if(p.type==='cinquina'){
  const best=Math.max(...available);
  reason=rows.flatMap((numbers,i)=>!used(i)&&counts[i]===best?['Riga '+(i+1)+': '+missingNumbers(numbers,drawn)+'.']:[]).join(' ');
- }else reason='Servono '+need+' numeri estratti sulla stessa riga libera; il massimo presente è '+Math.max(...available)+'.'}}return {drawn,used,row,ok,reason}}async function submit(){let f=await loadGame();if(f.game?.id!==g.id||f.game.screen_until!==g.screen_until||f.game.prize_index!==g.prize_index||f.game.screen!=='verification'||(f.game.screen_until&&Date.parse(f.game.screen_until)<=Date.now()))throw Error('Verifica non più attiva');let card=check(await db.from('tombola_cards').select('retired,batch_id').eq('id',c.id).single());if(card.retired||card.batch_id!==f.game.prizes.batch_id)throw Error('Cartella non valida');let v=assess(f);state=f;if(v.ok){check(await db.from('tombola_claims').insert({game_id:g.id,card_id:c.id,prize_index:g.prize_index,prize_type:p.type,row_number:v.row,status:'accepted'}));await change({prize_index:g.prize_index+1,screen:'confirmed',...confirmationTiming(f.game,v.row?'Riga '+v.row+': '+rows[v.row-1].filter(n=>v.drawn.has(n)).length+' numeri estratti.':'Tutti i 15 numeri della cartella sono stati estratti.')})}else await change({prizes:{...f.game.prizes,rejection_reason:v.reason,rejected_count:Number(f.game.prizes.rejected_count||0)+1},screen:'rejected',screen_until:new Date(Date.now()+4500).toISOString()})}
+ }else reason='Servono '+need+' numeri estratti sulla stessa riga libera; il massimo presente è '+Math.max(...available)+'.'}}return {drawn,used,row,ok,reason,awardGame,p}}async function submit(){let f=await loadGame();if(f.game?.id!==g.id||f.game.screen_until!==g.screen_until||f.game.prize_index!==g.prize_index||f.game.screen!==g.screen||f.game.revision!==g.revision||(f.game.screen_until&&Date.parse(f.game.screen_until)<=Date.now()))throw Error('Verifica non più attiva');let card=check(await db.from('tombola_cards').select('retired,batch_id').eq('id',c.id).single());if(card.retired||card.batch_id!==f.game.prizes.batch_id)throw Error('Cartella non valida');let v=assess(f);state=f;if(v.ok){check(await db.from('tombola_claims').insert({game_id:g.id,card_id:c.id,prize_index:g.prize_index,prize_type:v.p.type,row_number:v.row,status:'accepted'}));await change({prize_index:g.prize_index+1,screen:'confirmed',...confirmationTiming(v.awardGame,v.row?'Riga '+v.row+': '+rows[v.row-1].filter(n=>v.drawn.has(n)).length+' numeri estratti.':'Tutti i 15 numeri della cartella sono stati estratti.')})}else await change({prizes:{...f.game.prizes,rejection_reason:v.reason,rejected_count:Number(f.game.prizes.rejected_count||0)+1},screen:'rejected',screen_until:new Date(Date.now()+4500).toISOString()})}
 if(automatic){await submit();return}
-let v=assess(fresh);result.innerHTML='<h2>Cartella identificata</h2><p>Numeri estratti evidenziati automaticamente.</p><div class="verifyticket">'+rows.map((r,i)=>'<div class="ticketrow"><small>RIGA '+(i+1)+(v.used(i)?' · Premi già assegnati':'')+'</small>'+r.map(n=>'<button type="button" aria-disabled="true" class="'+(v.drawn.has(n)?'primary':'')+'">'+n+'</button>').join('')+'</div>').join('')+'</div><p>'+ (v.ok?'Vincita valida'+(v.row?' · Riga '+v.row:''):'Vincita non valida')+'</p>'+(!v.ok?'<p style="color:#ffd58b;font-weight:600">'+esc(v.reason)+'</p>':'')+'<button id="evaluate" class="primary">'+(v.ok?'Conferma vincita':'Conferma esito negativo')+'</button>';el('evaluate').onclick=()=>run(submit)}
+let v=assess(fresh);result.innerHTML='<h2>Cartella identificata</h2><p>Numeri estratti evidenziati automaticamente.</p><div class="verifyticket">'+rows.map((r,i)=>'<div class="ticketrow"><small>RIGA '+(i+1)+(v.used(i)?' · Premi già assegnati':'')+'</small>'+r.map(n=>'<button type="button" aria-disabled="true" class="'+(v.drawn.has(n)?'primary':'')+'">'+n+'</button>').join('')+'</div>').join('')+'</div><p>'+ (v.ok?'Vincita valida · '+esc(v.p.label)+(v.row?' · Riga '+v.row:''):'Vincita non valida')+'</p>'+(!v.ok?'<p style="color:#ffd58b;font-weight:600">'+esc(v.reason)+'</p>':'')+'<button id="evaluate" class="primary">'+(v.ok?'Conferma vincita':'Conferma esito negativo')+'</button>';el('evaluate').onclick=()=>run(submit)}
 let remoteTab54=null;
 function cancelRemoteTab54(){if(remoteTab54){clearTimeout(remoteTab54.timer);remoteTab54=null}}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelRemoteTab54()});
@@ -253,7 +267,8 @@ window.addEventListener('blur',cancelRemoteTab54);
 let readerText='', readerSession='';
 document.addEventListener('keydown',e=>{
   const waitingLot=waiting72(state.game);
-  if(page!=='pc'||(!waitingLot&&screen()!=='verification')||document.querySelector('dialog[open]')||e.ctrlKey||e.altKey||e.metaKey||e.target.closest?.('input,textarea,select,[contenteditable=true]')){readerText='';return}
+  const direct=page==='pc'&&screen()==='board'&&state.game?.prizes.batch_id&&current()&&state.draws.length>=2;
+  if(page!=='pc'||(!waitingLot&&!direct&&screen()!=='verification')||document.querySelector('dialog[open]')||e.ctrlKey||e.altKey||e.metaKey||e.target.closest?.('input,textarea,select,[contenteditable=true]')){readerText='';return}
   const game=state.game, session=game.id+'|'+game.screen+'|'+game.screen_until;
   if(session!==readerSession) readerText='';
   readerSession=session;
@@ -261,6 +276,7 @@ document.addEventListener('keydown',e=>{
   if(e.key==='Backspace'){readerText=readerText.slice(0,-1);e.preventDefault();return}
   if(e.key==='Enter'&&readerText){
     const code=readerText; readerText='';
+    if(direct&&!parseCardQr(code))return;
     e.preventDefault(); e.stopImmediatePropagation();
     if(waitingLot){
       const lot=parseLotQr(code);
@@ -278,11 +294,16 @@ document.addEventListener('keydown',e=>{
       return;
     }
     if(parseCardQr(code))
-      run(()=>lookup(code.toLowerCase(),true,{id:game.id,until:game.screen_until}));
+      run(async()=>{
+        if(direct)await normalizeBoard();
+        const active=state.game;
+        if(!active||active.id!==game.id||active.prize_index!==game.prize_index)return;
+        await lookup(code.toLowerCase(),true,{id:game.id,until:active.screen_until,direct:!!direct,revision:active.revision});
+      });
     else showError94('Codice cartella incompleto o non riconosciuto. Ridigita il codice completo, trattini inclusi, e premi Invio.');
     return;
   }
-  if(e.key.length===1){readerText=(readerText+e.key).slice(-128);e.preventDefault()}else readerText='';
+  if(e.key.length===1&&(!direct||/^[a-f0-9'-]$/i.test(e.key))){readerText=(readerText+e.key).slice(-128);e.preventDefault()}else readerText='';
 },true);
 document.addEventListener('keydown',e=>{
  if(!['pc','ipad'].includes(page)||e.target.closest?.('input,select,textarea,[contenteditable=true]')||document.querySelector('dialog[open]'))return;
