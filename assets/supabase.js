@@ -21,6 +21,11 @@ export async function loadGame(){
  if(!game) return {game:null,draws:[],claims:[]};
  const [d,c]=await Promise.all([db.from('tombola_draws').select('*').eq('game_id',game.id).order('position'),db.from('tombola_claims').select('*').eq('game_id',game.id)]);
  if(d.error) throw d.error;if(c.error) throw c.error;
+ // Recover the awarded order from the win register even after a screen or device reload.
+ const tombolaSlots=c.data.filter(claim=>claim.status==='accepted'&&claim.prize_type==='tombola'&&claim.prize_index<game.prize_index).map(claim=>claim.prize_index);
+ if(tombolaSlots.length){
+   game.prizes={...game.prizes,early_tombola_slots:[...new Set([...(game.prizes.early_tombola_slots||[]),...tombolaSlots])].sort((a,b)=>a-b)};
+ }
  return {game,draws:d.data,claims:c.data};
 }
 export function watchGame(callback){
