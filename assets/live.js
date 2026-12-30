@@ -1,4 +1,4 @@
-import {cardQr,parseCardQr,parseLotQr} from './card-qr.js?v=scanner-it';
+import {cardQr,parseCardQr,parseLotQr} from './card-qr.js?v=scanner-it2';
 import {db,requireOperator,login,loadGame,watchGame} from './supabase.js';
 const page=document.body.dataset.page, app=document.querySelector('#app'), status=document.querySelector('#status'), types=['ambo','terno','quaterna','cinquina','tombola'];let connectionOK=navigator.onLine;let state={game:null,draws:[],claims:[]},busy=false,scanner=null,scanCode='',audio=null;
 const el=(id)=>document.getElementById(id), esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])), msg=s=>status.textContent=s;
