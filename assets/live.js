@@ -269,14 +269,15 @@ function cancelRemoteTab54(){if(remoteTab54){clearTimeout(remoteTab54.timer);rem
 document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelRemoteTab54()});
 window.addEventListener('blur',cancelRemoteTab54);
 let readerText='', readerSession='';
+let pendingReaderFinish=null;
 document.addEventListener('keydown',e=>{
   const waitingLot=waiting72(state.game);
   const mode=screen(),dialog=document.querySelector('dialog[open]');
   const commandMode=page==='pc'&&state.game?.prizes.batch_id&&['board','instructions','prizes'].includes(mode);
-  const finishPrompt=dialog?.dataset.qrFinish==='true';
+  const closeOverlay=commandMode&&(mode==='instructions'||mode==='prizes');
   const direct=page==='pc'&&screen()==='board'&&state.game?.prizes.batch_id&&current()&&state.draws.length>=2;
-  if(page!=='pc'||(!waitingLot&&!commandMode&&mode!=='verification')||(dialog&&!finishPrompt)||e.ctrlKey||e.altKey||e.metaKey||e.target.closest?.('input,textarea,select,[contenteditable=true]')){readerText='';return}
-  const game=state.game, session=game.id+'|'+game.screen+'|'+game.screen_until+'|'+finishPrompt;
+  if(page!=='pc'||(!waitingLot&&!commandMode&&mode!=='verification')||dialog||e.ctrlKey||e.altKey||e.metaKey||e.target.closest?.('input,textarea,select,[contenteditable=true]')){readerText='';return}
+  const game=state.game, session=game.id+'|'+game.screen+'|'+game.screen_until;
   if(session!==readerSession) readerText='';
   readerSession=session;
   if(['Shift','CapsLock'].includes(e.key))return;
@@ -284,18 +285,24 @@ document.addEventListener('keydown',e=>{
   if(e.key==='Enter'&&readerText){
     const code=readerText; readerText='';
     const command=code.toUpperCase();
-    if(finishPrompt){
+    const previousFinish=pendingReaderFinish;
+    pendingReaderFinish=null;
+    if(closeOverlay){
       e.preventDefault();e.stopImmediatePropagation();
-      if(command==='CMFINE')dialog.close('yes');
+      run(mode==='instructions'?toggleInstructions46:()=>toggle('prizes'));
       return;
     }
     if(['CMESTRAI','CMPREMI','CMISTRUZIONI','CMFINE'].includes(command)){
       e.preventDefault();e.stopImmediatePropagation();
-      if(!commandMode)return;
-      if(command==='CMESTRAI'&&mode==='board')run(draw);
-      if(command==='CMPREMI'&&(mode==='board'||mode==='prizes'))run(()=>toggle('prizes'));
-      if(command==='CMISTRUZIONI'&&(mode==='board'||mode==='instructions'))run(toggleInstructions46);
-      if(command==='CMFINE'&&mode==='board')run(()=>finishGame(true));
+      if(!commandMode||mode!=='board')return;
+      if(command==='CMESTRAI')run(draw);
+      if(command==='CMPREMI')run(()=>toggle('prizes'));
+      if(command==='CMISTRUZIONI')run(toggleInstructions46);
+      if(command==='CMFINE'){
+        const now=performance.now();
+        if(previousFinish?.id===game.id&&now<=previousFinish.until)run(()=>finishGame(true));
+        else pendingReaderFinish={id:game.id,until:now+10000};
+      }
       return;
     }
     if(commandMode&&(!direct||!parseCardQr(code)))return;
@@ -325,7 +332,7 @@ document.addEventListener('keydown',e=>{
     else showError94('Codice cartella incompleto o non riconosciuto. Ridigita il codice completo, trattini inclusi, e premi Invio.');
     return;
   }
-  if(e.key.length===1&&(!commandMode||/^[a-z0-9'-]$/i.test(e.key))){readerText=(readerText+e.key).slice(-128);e.preventDefault()}else readerText='';
+  if(e.key.length===1&&(!commandMode||closeOverlay||pendingReaderFinish||/^[a-z0-9'-]$/i.test(e.key))){readerText=(readerText+e.key).slice(-128);e.preventDefault()}else readerText='';
 },true);
 document.addEventListener('keydown',e=>{
  if(!['pc','ipad'].includes(page)||e.target.closest?.('input,select,textarea,[contenteditable=true]')||document.querySelector('dialog[open]'))return;
@@ -455,11 +462,11 @@ function drumRoll(duration=4.8,delay=0){if(!audio)return;let rate=audio.sampleRa
 
 async function finishGame(fromReader){
  const gameId=state.game?.id;
- if(!state.game?.prizes.batch_id||screen()!=='board'||!await confirmFinish(fromReader))return;
+ if(!state.game?.prizes.batch_id||screen()!=='board'||(!fromReader&&!await confirmFinish()))return;
  if(state.game?.id!==gameId||screen()!=='board')return;
  await change({prizes:{...state.game.prizes,finished_at:new Date().toISOString()},screen:'finished',screen_until:null});
 }
-function confirmFinish(fromReader=false){return new Promise(resolve=>{let d=document.createElement('dialog');d.className='finishdialog';d.innerHTML='<form method="dialog"><h2>Vuoi davvero terminare la partita?</h2><p>Il pubblico vedrà la schermata finale. Non sarà possibile riprendere questa partita.</p><div class="row"><button value="no">Annulla</button><button class="primary" value="yes">Sì, termina</button></div></form>';if(fromReader)d.querySelector('p').append(' Scansiona di nuovo Fine partita per confermare.');document.body.append(d);d.addEventListener('close',()=>{let yes=d.returnValue==='yes';d.remove();resolve(yes)},{once:true});d.showModal()})}
+function confirmFinish(){return new Promise(resolve=>{let d=document.createElement('dialog');d.className='finishdialog';d.innerHTML='<form method="dialog"><h2>Vuoi davvero terminare la partita?</h2><p>Il pubblico vedrà la schermata finale. Non sarà possibile riprendere questa partita.</p><div class="row"><button value="no">Annulla</button><button class="primary" value="yes">Sì, termina</button></div></form>';document.body.append(d);d.addEventListener('close',()=>{let yes=d.returnValue==='yes';d.remove();resolve(yes)},{once:true});d.showModal()})}
 
 
 
