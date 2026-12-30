@@ -3,7 +3,7 @@ export function cardQr(seed, total, number){
 }
 
 export function parseCardQr(text){
-  const value=text.trim();
+  const value=text.trim().replace(/'/g,'-');
   if(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value)){
     return {id:value.toLowerCase(),total:null};
   }
